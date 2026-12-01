@@ -16,6 +16,10 @@
   --up: #1F7A4D;
   --down: #B3402F;
   --r1: 6px; --r2: 10px; --r3: 14px;
+  /* variant colours: F blue, R pink, N lime, M purple */
+  --c-f: #1672C8; --c-r: #D81B7E; --c-n: #B6F23A; --c-m: #7C3AED;
+  --on-f: #fff; --on-r: #fff; --on-n: #141413; --on-m: #fff;
+  --t-f: #1672C8; --t-r: #D81B7E; --t-n: #4F7A00; --t-m: #7C3AED;
   --ease: cubic-bezier(.23, 1, .32, 1);
   --serif: 'Newsreader', 'Iowan Old Style', Georgia, serif;
   --sans: 'Geist', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -32,6 +36,7 @@
   --line2: rgba(244, 242, 234, .2);
   --card: #141413;
   --or-text: #EE9774;
+  --t-f: #5AB0FF; --t-r: #FF5CAB; --t-n: #B6F23A; --t-m: #A78BFA;
   --up: #6FD3A0;
   --down: #F0907F;
   color-scheme: dark;
@@ -122,8 +127,10 @@ h1 { font: 400 clamp(38px, 6.2vw, 76px)/1.02 var(--serif); letter-spacing: -.025
 @keyframes put { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 .s-tags { position: absolute; top: 7px; left: 7px; right: 7px; display: flex; gap: 4px; z-index: 1; pointer-events: none; }
 .tag { font: 600 9.5px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; padding: 3px 5px; border-radius: 4px; background: rgba(20, 20, 19, .07); color: #3D3D3A; }
-.tag.t1 { background: var(--or); color: #141413; }
-.tag.t2 { background: #141413; color: #fff; }
+.tag.f { background: var(--c-f); color: var(--on-f); }
+.tag.r { background: var(--c-r); color: var(--on-r); }
+.tag.n { background: var(--c-n); color: var(--on-n); }
+.tag.m { background: var(--c-m); color: var(--on-m); }
 .s-img { flex: 1; min-height: 0; position: relative; }
 .s-img img { position: absolute; left: 4%; top: 16%; width: 92%; height: 84%; object-fit: contain; }
 .s-img .ph { position: absolute; top: 16%; left: 0; right: 0; bottom: 0; margin: auto; height: 58%; width: auto; aspect-ratio: 1; }
@@ -363,13 +370,16 @@ h1 { font: 400 clamp(38px, 6.2vw, 76px)/1.02 var(--serif); letter-spacing: -.025
 .pv.none { color: var(--muted); font-size: 13.5px; }
 .tgs { margin-top: 14px; display: flex; gap: 8px; justify-content: center; }
 .tg { width: 62px; padding: 8px 0 7px; border-radius: var(--r2); background: var(--card); box-shadow: 0 0 0 1px var(--line2); display: grid; gap: 1px; justify-items: center; transition: background-color .12s, color .12s, transform .12s var(--ease); }
-.tg b { font: 600 17px/1 var(--sans); }
+.tg b { font: 700 17px/1 var(--sans); color: var(--ct, var(--ink)); transition: color .12s; }
 .tg span { font-size: 11.5px; color: var(--muted); transition: color .12s; }
 .tg:active:not(:disabled) { transform: scale(.96); }
-.tg[aria-pressed="true"] { background: var(--ink); color: var(--bg); box-shadow: none; }
-.tg[aria-pressed="true"] span { color: color-mix(in srgb, var(--bg) 70%, transparent); }
-.tg[data-tg="n"][aria-pressed="true"], .tg[data-tg="m"][aria-pressed="true"] { background: var(--or); color: #141413; }
-.tg[data-tg="n"][aria-pressed="true"] span, .tg[data-tg="m"][aria-pressed="true"] span { color: rgba(20, 20, 19, .7); }
+.tg[data-tg="f"] { --c: var(--c-f); --on: var(--on-f); --ct: var(--t-f); }
+.tg[data-tg="r"] { --c: var(--c-r); --on: var(--on-r); --ct: var(--t-r); }
+.tg[data-tg="n"] { --c: var(--c-n); --on: var(--on-n); --ct: var(--t-n); }
+.tg[data-tg="m"] { --c: var(--c-m); --on: var(--on-m); --ct: var(--t-m); }
+.tg[aria-pressed="true"] { background: var(--c); box-shadow: none; }
+.tg[aria-pressed="true"] b { color: var(--on); }
+.tg[aria-pressed="true"] span { color: color-mix(in srgb, var(--on) 78%, transparent); }
 .tg:disabled { opacity: .35; cursor: not-allowed; }
 .pop-act { margin-top: 16px; display: flex; gap: 8px; width: 100%; }
 .qty { position: relative; flex: none; }
@@ -382,7 +392,7 @@ h1 { font: 400 clamp(38px, 6.2vw, 76px)/1.02 var(--serif); letter-spacing: -.025
 .pop-hint { margin-top: 12px; font-size: 12px; color: var(--muted); }
 .modal.edit .sheet { display: none; }
 .modal.edit .scrim { background: rgba(15, 15, 14, .45); }
-@media (hover: hover) and (pointer: fine) { .pop-x:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); } .tg:hover:not(:disabled):not([aria-pressed="true"]) { box-shadow: 0 0 0 1px var(--ink); } .pop-extra button:hover { color: var(--ink); } }
+@media (hover: hover) and (pointer: fine) { .pop-x:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); } .tg:hover:not(:disabled):not([aria-pressed="true"]) { box-shadow: 0 0 0 1.5px var(--c); } .pop-extra button:hover { color: var(--ink); } }
 @media (max-width: 760px) { .pop { align-items: end; padding: 0 12px 12px; } .card { width: 100%; } }
 
 /* ---------- verdict: one line, pinned to the top of the calculator ---------- */

@@ -1,5 +1,5 @@
 import {
-  DB, loadData, MAX_SLOTS, TIERS, TIER_SHORT, FLAGS, FLAG_SHORT, SRC, CATS, CAT_LABEL,
+  DB, loadData, MAX_SLOTS, TIERS, TIER_SHORT, FLAGS, SRC, CATS, CAT_LABEL,
   price, tierAvailable, flagAvailable, movement, round, fmt, pct, esc, loose, isRecent,
 } from './data.js';
 import {
@@ -175,7 +175,7 @@ function valHTML(it, e) {
 
 function slotHTML(side, e, i) {
   const it = DB.byId.get(e.id);
-  const tags = (e.t ? `<span class="tag t${e.t}">${TIER_SHORT[e.t]}</span>` : '') + (e.f ? `<span class="tag">${FLAG_SHORT[e.f]}</span>` : '');
+  const tags = [(e.f & 1) && ['f', 'F'], (e.f & 2) && ['r', 'R'], e.t === 1 && ['n', 'N'], e.t === 2 && ['m', 'M']].filter(Boolean).map(([k, l]) => `<span class="tag ${k}">${l}</span>`).join('');
   const animate = pops.all || pops[side] === i;
   const style = pops.all ? ` style="animation-delay:${Math.min(i, 6) * 25}ms"` : '';
   const label = `${it.name}${e.t ? ', ' + TIERS[e.t] : ''}${e.f ? ', ' + FLAGS[e.f] : ''}. Edit`;
