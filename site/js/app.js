@@ -209,75 +209,53 @@ function renderTotals() {
     : `Add up to ${MAX_SLOTS} items per side. Using ${SRC[S.src].name} values.`;
 }
 
-const LABEL = { win: 'Win', fair: 'Fair', loss: 'Loss', empty: 'Add items' };
+const LABEL = { win: 'Win', fair: 'Fair', loss: 'Loss' };
 function judge(src) {
   const give = total(S.you, src).sum, get = total(S.them, src).sum;
-  if (!S.you.length && !S.them.length) return { state: 'empty', give, get };
+  if (!S.you.length || !S.them.length) return { state: 'empty', give, get };
+  if (give === 0 && get === 0) return { state: 'none', give, get };
   const diff = get - give, base = Math.max(give, get), r = base ? diff / base : 0;
   const state = Math.abs(r) <= S.fair ? 'fair' : diff > 0 ? 'win' : 'loss';
   return { state, give, get, diff, r };
 }
-function deltaText(j) {
-  if (j.state === 'empty') return 'Fill both sides to see if it is a win, fair or a loss.';
-  if (j.state === 'win') return `You gain <b>${fmt(Math.abs(j.diff))}</b> &middot; ${pct(j.r)} better`;
-  if (j.state === 'loss') return `You lose <b>${fmt(Math.abs(j.diff))}</b> &middot; ${pct(j.r)} worse`;
-  return `Within ±${Math.round(S.fair * 100)}% &middot; gap <b>${fmt(Math.abs(j.diff))}</b>`;
+function emptyHint() {
+  if (!S.you.length && !S.them.length) return 'Add what you give and what you get';
+  return !S.you.length ? 'Add what you give' : 'Add what you get';
 }
-const shares = new Map(), lastState = new Map();
-function barHTML(key, j) {
-  const target = j.give + j.get > 0 ? (j.give / (j.give + j.get)) * 100 : 50;
-  const from = shares.has(key) ? shares.get(key) : 50;
-  shares.set(key, target);
-  return { html: `<div class="bar" data-key="${key}" data-to="${target}"><i class="you" style="--w:${from}%"></i><i class="them" style="--w:${100 - from}%"></i></div>`, target };
-}
-function legendHTML(j) { return `<div class="bar-legend"><span>You give <b>${fmt(j.give)}</b></span><span>You get <b>${fmt(j.get)}</b></span></div>`; }
-function labelHTML(key, j) {
+const lastState = new Map();
+function cellHTML(key, j, k) {
   const changed = lastState.get(key) !== j.state;
   lastState.set(key, j.state);
-  return `<span class="v-label${changed ? ' swapin' : ''}">${LABEL[j.state]}</span>`;
+  const src = k ? `<span class="v-src"><i class="seg-dot ${k}"></i>${SRC[k].name}</span>` : '';
+  let body;
+  if (j.state === 'empty') body = `<span class="v-hint">${emptyHint()}</span>`;
+  else if (j.state === 'none') body = `<span class="v-hint">No value listed${k ? '' : ' on ' + SRC[S.src].name} for these items</span>`;
+  else {
+    const amt = fmt(Math.abs(j.diff));
+    const word = `<span class="v-word${changed ? ' swapin' : ''}">${LABEL[j.state]}</span>`;
+    let text;
+    if (j.state === 'fair') text = j.diff === 0 ? 'Exactly even' : `Gap <b>${amt}</b>`;
+    else if (k) text = `<b>${j.state === 'win' ? '+' : '\u2212'}${amt}</b>`;
+    else text = `You ${j.state === 'win' ? 'gain' : 'lose'} <b>${amt}</b> <span class="v-pct">${j.r > 0 ? '+' : '\u2212'}${pct(j.r)}</span>`;
+    body = `${word}<span class="v-text">${text}</span>`;
+  }
+  return `<div class="vcell state-${j.state}">${src}<div class="v-line">${body}</div></div>`;
 }
 
 function renderVerdict() {
   const root = $('#verdict');
-  let html;
+  const fairBtn = `<button class="fair-btn" type="button" data-fair title="How close counts as fair. Click to change.">Fair \u00B1${Math.round(S.fair * 100)}%</button>`;
   if (S.src === 'c') {
     const ja = judge('a'), je = judge('e');
-    const differ = ja.state !== je.state && ja.state !== 'empty';
-    const banner = ja.state === 'empty' ? '' : `<div class="agree${differ ? ' differ' : ''}"><span class="ic">${differ ? '!' : '✓'}</span><span>${differ
-      ? `The sites disagree: amvgg says <b>${LABEL[ja.state]}</b>, Elvebredd says <b>${LABEL[je.state]}</b>.`
-      : `Both sites agree: <b>${LABEL[ja.state]}</b>.`}</span></div>`;
-    const card = (k, j) => `<div class="v-card state-${j.state}"><span class="v-src"><i class="seg-dot ${k}"></i>${SRC[k].name}</span>${labelHTML('c' + k, j)}<span class="v-delta">${deltaText(j)}</span>${barHTML('c' + k, j).html}${legendHTML(j)}</div>`;
-    html = `${banner}<div class="v-cards">${card('a', ja)}${card('e', je)}</div>`;
+    const ok = x => ['win', 'fair', 'loss'].includes(x.state);
+    const differ = ok(ja) && ok(je) && ja.state !== je.state;
+    root.className = 'verdict cmp';
+    root.innerHTML = `<div class="vrow"><div class="vcells">${cellHTML('ca', ja, 'a')}${cellHTML('ce', je, 'e')}</div>${fairBtn}</div>`
+      + (differ ? '<p class="v-flag">The sites disagree on this trade. Each is judged on its own scale.</p>' : '');
   } else {
-    const j = judge(S.src);
-    html = `<div class="v-wrap state-${j.state}"><div class="v-main">${labelHTML('s', j)}<span class="v-delta">${deltaText(j)}</span></div>${barHTML('s', j).html}${legendHTML(j)}</div>`;
+    root.className = 'verdict';
+    root.innerHTML = `<div class="vrow"><div class="vcells">${cellHTML('s', judge(S.src))}</div>${fairBtn}</div>`;
   }
-  html += `<div class="v-foot"><button class="fair-btn" type="button" data-fair title="Click to change how close counts as fair">Fair range ±${Math.round(S.fair * 100)}%</button><span>${S.src === 'c' ? 'Scales differ between sites, so each verdict is judged on its own scale.' : 'Win means what you get is worth more than what you give.'}</span></div>`;
-  root.innerHTML = html;
-  // animate bars from their previous share
-  requestAnimationFrame(() => requestAnimationFrame(() => $$('.bar', root).forEach(b => {
-    const to = +b.dataset.to; $('.you', b).style.setProperty('--w', to + '%'); $('.them', b).style.setProperty('--w', (100 - to) + '%');
-  })));
-  renderDock();
-}
-
-let dockWanted = false;
-function renderDock() {
-  const dock = $('#dock');
-  if (!S.you.length && !S.them.length) { dock.classList.remove('show'); return; }
-  let state, label, nums;
-  if (S.src === 'c') {
-    const ja = judge('a'), je = judge('e');
-    state = ja.state === je.state ? ja.state : 'mixed';
-    label = ja.state === je.state ? LABEL[ja.state] : 'Mixed';
-    nums = `amvgg <b>${LABEL[ja.state]}</b><br>Elvebredd <b>${LABEL[je.state]}</b>`;
-  } else {
-    const j = judge(S.src);
-    state = j.state; label = LABEL[j.state];
-    nums = `Give <b>${fmt(j.give)}</b><br>Get <b>${fmt(j.get)}</b>`;
-  }
-  dock.className = `dock state-${state}${dockWanted ? ' show' : ''}`;
-  dock.innerHTML = `<span class="d-lbl">${label}</span><span class="d-nums">${nums}</span>`;
 }
 
 function refreshTools() {
@@ -342,14 +320,6 @@ function initTrade() {
       ta.remove();
     }
   });
-  // mobile dock visibility: while inside the calculator but its verdict is off screen
-  if ('IntersectionObserver' in window) {
-    let stageIn = false, verdictIn = false;
-    const upd = () => { dockWanted = stageIn && !verdictIn; renderDock(); };
-    // ignore the part of the stage hidden behind the sticky header
-    new IntersectionObserver(es => { stageIn = es[0].isIntersecting; upd(); }, { threshold: 0, rootMargin: '-130px 0px 0px 0px' }).observe(stage);
-    new IntersectionObserver(es => { verdictIn = es[0].isIntersecting; upd(); }, { threshold: 0.2 }).observe($('#verdict'));
-  }
 }
 
 /* ------------------------------------------------------------------ picker */
