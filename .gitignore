@@ -1,0 +1,7 @@
+# raw captures and logs from building the clients (not needed in the repo)
+rae-logs/
+
+__pycache__/
+*.pyc
+*.tmp
+.DS_Store
