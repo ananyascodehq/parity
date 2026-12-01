@@ -6,6 +6,14 @@ on:
   schedule:
     - cron: "0 6 * * *"   # 06:00 UTC daily; adjust after you see when the sites update
   workflow_dispatch:       # manual "Run workflow" button
+  push:                    # redeploy when the site, merge script or clients change
+    branches: [main]
+    paths:
+      - "site/**"
+      - "!site/data/**"
+      - "tools/**"
+      - "scripts/**"
+      - ".github/workflows/**"
 
 permissions:
   contents: write

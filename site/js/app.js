@@ -1,6 +1,6 @@
 import {
   DB, loadData, MAX_SLOTS, TIERS, TIER_SHORT, FLAGS, FLAG_SHORT, SRC, CATS, CAT_LABEL,
-  price, tierAvailable, flagAvailable, movement, round, fmt, pct, esc, loose, series, isRecent,
+  price, tierAvailable, flagAvailable, movement, round, fmt, pct, esc, loose, isRecent,
 } from './data.js';
 import {
   S, subscribe, restore, sanitize, commit, undo, redo, canUndo, canRedo, setSource, setFair, addEntry, hash,
@@ -353,7 +353,7 @@ function initTrade() {
 }
 
 /* ------------------------------------------------------------------ picker */
-const P = { open: false, side: 'you', edit: null, cat: 'pet', q: '', both: false, keep: false, list: [], shown: 0, sel: null, tier: 0, flag: 0, last: null, token: 0, lastSide: 'you' };
+const P = { open: false, side: 'you', edit: null, cat: 'pet', q: '', both: false, keep: false, list: [], shown: 0, sel: null, tier: 0, flag: 0, qty: 1, popOpen: false, popLast: null, last: null, lastSide: 'you' };
 try { P.keep = localStorage.getItem('parity:keep') === '1'; } catch (e) { /* ignore */ }
 const CHUNK = 72;
 const isMobile = () => matchMedia('(max-width: 900px)').matches;
@@ -411,7 +411,7 @@ function openPicker(side, editIdx = null, preselect = null, viaKey = false) {
   P.edit = editIdx == null ? null : { side, i: editIdx };
   P.last = document.activeElement;
   P.q = ''; $('#pickQ').value = '';
-  P.sel = null; P.tier = 0; P.flag = 0;
+  P.sel = null; P.tier = 0; P.flag = 0; P.qty = 1;
   if (P.edit) {
     const e = S[side][editIdx];
     P.sel = DB.byId.get(e.id); P.tier = e.t; P.flag = e.f; P.cat = P.sel.cat;
@@ -425,112 +425,160 @@ function openPicker(side, editIdx = null, preselect = null, viaKey = false) {
   setTitle();
   const modal = $('#picker');
   modal.classList.toggle('instant', viaKey);
+  modal.classList.toggle('edit', !!P.edit);
   modal.hidden = false; P.open = true;
   if (lenis) lenis.stop(); else document.body.style.overflow = 'hidden';
-  filterPicker(); renderDetail();
-  $('#sheet').dataset.step = (P.edit || preselect) && P.sel ? 'detail' : 'browse';
-  if (!isMobile() && !P.edit) setTimeout(() => $('#pickQ').focus({ preventScroll: true }), 60);
-  else $('#sheet').focus?.();
+  if (!P.edit) filterPicker();
+  if (P.sel) showPop(P.sel);
+  else if (!isMobile()) setTimeout(() => $('#pickQ').focus({ preventScroll: true }), 60);
 }
 function setTitle() {
-  $('#pickerTitle').innerHTML = P.edit ? `Edit item <span>on ${sideWord(P.side)}</span>` : `Add to <span>${sideWord(P.side)}</span>`;
+  $('#pickerTitle').innerHTML = `Add to <span>${sideWord(P.side)}</span>`;
 }
 function closePicker() {
   if (!P.open) return;
-  P.open = false;
+  P.open = false; P.popOpen = false;
+  $('#pop').hidden = true;
   $('#picker').hidden = true;
   if (lenis) lenis.start(); else document.body.style.overflow = '';
   if (P.last && document.contains(P.last) && P.last.focus) P.last.focus({ preventScroll: true });
 }
-function finishAdd() {
+
+/* ---- the popup ---- */
+const TG = [['f', 'F', 'Fly'], ['r', 'R', 'Ride'], ['n', 'N', 'Neon'], ['m', 'M', 'Mega']];
+const remaining = () => MAX_SLOTS - S[P.side].length;
+
+function tgState(it, k) {
+  if (k === 'f') return { on: !!(P.flag & 1), off: !(flagAvailable(it, P.tier, 1) || flagAvailable(it, P.tier, 3)) };
+  if (k === 'r') return { on: !!(P.flag & 2), off: !(flagAvailable(it, P.tier, 2) || flagAvailable(it, P.tier, 3)) };
+  if (k === 'n') return { on: P.tier === 1, off: !tierAvailable(it, 1) };
+  return { on: P.tier === 2, off: !tierAvailable(it, 2) };
+}
+function fixFlag(it) {
+  if (flagAvailable(it, P.tier, P.flag)) return;
+  P.flag = [1, 2].find(f => P.flag > 0 && flagAvailable(it, P.tier, f) && (P.flag & f)) || 0;
+}
+function togglePop(k) {
+  const it = P.sel;
+  if (!it || !it.variants || tgState(it, k).off) return;
+  if (k === 'f') P.flag ^= 1;
+  else if (k === 'r') P.flag ^= 2;
+  else if (k === 'n') P.tier = P.tier === 1 ? 0 : 1;
+  else P.tier = P.tier === 2 ? 0 : 2;
+  fixFlag(it);
+  updatePop();
+}
+
+function popValsHTML(it) {
+  const q = P.edit ? 1 : P.qty;
+  return (S.src === 'c' ? ['a', 'e'] : [S.src]).map(k => {
+    const p = price(it, k, P.tier, P.flag), m = movement(it, k, P.tier, P.flag);
+    if (p == null) return `<span class="pv none"><i class="seg-dot ${k}"></i>Not on ${SRC[k].name}</span>`;
+    const total = q > 1 ? `<small>\u00D7 ${q} = ${fmt(round(p * q))}</small>` : '';
+    return `<span class="pv"><i class="seg-dot ${k}"></i><b>${fmt(p)}</b>${m ? arrow(m) : ''}${total}</span>`;
+  }).join('');
+}
+function updatePop() {
+  const it = P.sel;
+  if (!it || !P.popOpen) return;
+  $('#popVals').innerHTML = popValsHTML(it);
+  for (const [k] of TG) {
+    const b = $(`[data-tg="${k}"]`, $('#popCard'));
+    if (!b) continue;
+    const st = tgState(it, k);
+    b.setAttribute('aria-pressed', String(st.on)); b.disabled = st.off;
+  }
+}
+
+function showPop(it) {
+  P.sel = it;
+  if (!tierAvailable(it, P.tier)) P.tier = 0;
+  fixFlag(it);
+  P.popLast = document.activeElement;
+  const edit = !!P.edit, room = Math.max(remaining(), 0);
+  const demand = it.a && it.a.d ? ` \u00B7 ${esc(it.a.d)} demand` : '';
+  const meta = `${it.rar ? `<i class="rar r-${esc(it.rar)}"></i>${esc(it.rar)} \u00B7 ` : ''}${esc(CAT_LABEL[it.cat] || 'Item')}${demand}${!it.a || !it.e ? ` \u00B7 only on ${it.a ? 'amvgg' : 'Elvebredd'}` : ''}`;
+  const qty = edit ? '' : `<label class="qty"><span class="sr">Quantity</span><select id="popQty" aria-label="Quantity">${Array.from({ length: Math.max(room, 1) }, (_, i) => `<option value="${i + 1}"${i + 1 === P.qty ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></label>`;
+  const extras = edit ? `<div class="pop-extra"><button type="button" data-act="dup">Duplicate</button><button type="button" data-act="move">Move to ${sideWord(other(P.edit.side))}</button><button type="button" class="danger" data-act="remove">Remove</button></div>` : '';
+  const hint = it.variants ? '<p class="pop-hint">Shortcuts: F, R, N, M. Enter to confirm.</p>' : '';
+  $('#popCard').innerHTML = `
+    <button class="pop-x" type="button" data-pop-close aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="pop-img">${imgTag(it)}</div>
+    <h3 class="pop-name" id="popName">${esc(it.name)}</h3>
+    <p class="pop-meta">${meta}</p>
+    <div class="pop-vals" id="popVals" aria-live="polite"></div>
+    ${it.variants ? `<div class="tgs" role="group" aria-label="Variant">${TG.map(([k, l, w]) => `<button class="tg" type="button" data-tg="${k}" aria-pressed="false" aria-label="${w}"><b>${l}</b><span>${w}</span></button>`).join('')}</div>` : ''}
+    <div class="pop-act">${qty}<button class="btn primary" type="button" data-act="${edit ? 'save' : 'add'}">${edit ? 'Save' : `Add to ${sideWord(P.side)}`}</button></div>
+    ${extras}${edit ? '' : hint}`;
+  $('#pop').hidden = false; P.popOpen = true;
+  $$('.tile', $('#pickGrid')).forEach(t => t.setAttribute('aria-selected', String(t.dataset.id === it.id)));
+  updatePop();
+  $('[data-act="add"], [data-act="save"]', $('#popCard')).focus({ preventScroll: true });
+}
+function closePop() {
+  if (!P.popOpen) return;
+  if (P.edit) { closePicker(); return; }
+  P.popOpen = false; P.sel = null;
+  $('#pop').hidden = true;
+  $$('.tile[aria-selected="true"]', $('#pickGrid')).forEach(t => t.setAttribute('aria-selected', 'false'));
+  const back = P.popLast && document.contains(P.popLast) ? P.popLast : null;
+  if (back) back.focus({ preventScroll: true });
+}
+
+function addMany(side, entry, n) {
+  const room = MAX_SLOTS - S[side].length;
+  if (room <= 0) { toast(`${cap(sideWord(side))} side is full (${MAX_SLOTS}/${MAX_SLOTS})`); return 0; }
+  const count = Math.min(n, room);
+  pops[side] = S[side].length;
+  commit(() => { for (let i = 0; i < count; i++) S[side].push({ ...entry }); });
+  return count;
+}
+function confirmPop(act) {
+  const it = P.sel;
+  if (!it) return;
+  const entry = { id: it.id, t: P.tier, f: P.flag };
+  if (P.edit) {
+    const { side, i } = P.edit;
+    if (act === 'save') { commit(() => { S[side][i] = entry; }); toast('Updated'); closePicker(); }
+    else if (act === 'dup') { if (addMany(side, entry, 1)) toast('Duplicated'); closePicker(); }
+    else if (act === 'move') {
+      const to = other(side);
+      if (S[to].length >= MAX_SLOTS) { toast(`${cap(sideWord(to))} side is full`); return; }
+      pops[to] = S[to].length;
+      commit(() => { S[side].splice(i, 1); S[to].push(entry); });
+      closePicker();
+    } else if (act === 'remove') {
+      commit(() => { S[side].splice(i, 1); });
+      closePicker();
+      toast(`${it.name} removed`, { label: 'Undo', fn: () => undo() });
+    }
+    return;
+  }
+  const n = addMany(P.side, entry, P.qty);
+  if (!n) return;
+  toast(`${n > 1 ? n + '\u00D7 ' : ''}${it.name} added to ${sideWord(P.side)}`);
   if (P.keep) {
-    P.sel = null; renderDetail(); $('#sheet').dataset.step = 'browse';
-    $$('.tile[aria-selected="true"]', $('#pickGrid')).forEach(t => t.setAttribute('aria-selected', 'false'));
+    P.qty = 1; closePop();
     if (!isMobile()) $('#pickQ').select();
   } else closePicker();
 }
 
-function selectItem(it) {
-  if (!P.edit && !it.variants) {
-    if (addWithPop(P.side, { id: it.id, t: 0, f: 0 })) toast(`${it.name} added to ${sideWord(P.side)}`);
-    finishAdd();
-    return;
-  }
-  P.sel = it;
-  if (!tierAvailable(it, P.tier)) P.tier = 0;
-  if (!flagAvailable(it, P.tier, P.flag)) P.flag = 0;
-  $$('.tile', $('#pickGrid')).forEach(t => t.setAttribute('aria-selected', String(t.dataset.id === it.id)));
-  renderDetail();
-  $('#sheet').dataset.step = 'detail';
-  $('#detail').scrollTop = 0;
-}
-
-function valCard(it, k) {
-  const p = price(it, k, P.tier, P.flag), m = movement(it, k, P.tier, P.flag), b = it[k];
-  const on = S.src === k || S.src === 'c';
-  const dem = b && b.d ? `<small>Demand: ${esc(b.d)}</small>` : '';
-  const num = p == null ? '<span class="num none">Not listed</span>'
-    : `<span class="num">${fmt(p)}${m ? arrow(m) : ''}</span>`;
-  return `<div class="val-card${on ? ' on' : ''}"><div class="who"><div><span class="seg-dot ${k}"></span> ${SRC[k].name}${dem}</div></div>${m ? `<div style="text-align:right">${num}<small>was ${fmt(m.from)}</small></div>` : num}</div>`;
-}
-
-function renderDetail() {
-  const el = $('#detail'), it = P.sel;
-  if (!it) {
-    el.innerHTML = '<div class="d-empty"><b>Pick an item</b><p>Choose a variant and see its value on both sites before you add it.</p></div>';
-    return;
-  }
-  const tiers = TIERS.map((t, i) => `<button class="opt" type="button" data-tier="${i}" aria-pressed="${P.tier === i}"${tierAvailable(it, i) ? '' : ' disabled'}>${i === 2 ? 'Mega' : t}</button>`).join('');
-  const flags = FLAGS.map((f, i) => `<button class="opt" type="button" data-flag="${i}" aria-pressed="${P.flag === i}"${flagAvailable(it, P.tier, i) ? '' : ' disabled'}>${f}</button>`).join('');
-  const entry = P.edit ? S[P.edit.side][P.edit.i] : null;
-  const actions = P.edit
-    ? `<button class="btn primary" type="button" data-act="save">Save changes</button>
-       <div class="btn-row"><button class="btn" type="button" data-act="dup">Duplicate</button><button class="btn" type="button" data-act="move">Move to ${sideWord(other(P.edit.side))}</button></div>
-       <button class="btn danger" type="button" data-act="remove">Remove</button>`
-    : `<button class="btn primary" type="button" data-act="add">Add to ${sideWord(P.side)}</button>
-       <button class="btn" type="button" data-act="more">Add and pick another</button>`;
-  el.innerHTML = `<div class="d-scroll">
-    <button class="d-back" type="button" data-act="back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Back</button>
-    <div class="d-hero">${imgTag(it)}</div>
-    <div><h3 class="d-name">${esc(it.name)}</h3>
-      <div class="d-tags">${it.rar ? `<span><i class="rar r-${esc(it.rar)}"></i>${esc(it.rar)}</span>` : ''}<span>${esc(CAT_LABEL[it.cat] || 'Item')}</span>${!it.a || !it.e ? `<span>Only on ${it.a ? 'amvgg' : 'Elvebredd'}</span>` : ''}</div></div>
-    ${it.variants ? `<div><div class="d-label">Variant</div><div class="opts" role="group" aria-label="Neon level">${tiers}</div></div>
-    <div><div class="d-label">Potions</div><div class="opts four" role="group" aria-label="Potions">${flags}</div></div>` : ''}
-    <div><div class="d-label">Value${S.src === 'c' ? ' on both sites' : ''}</div><div class="vals">${valCard(it, 'a')}${valCard(it, 'e')}</div>
-      <div class="spark" id="spark"></div><p class="spark-note" id="sparkNote"></p></div>
-    <p class="scale-note">Each site has its own scale. A value on amvgg is not comparable to the same number on Elvebredd.</p></div>
-    <div class="d-actions">${actions}</div>`;
-  drawSpark();
-}
-
-async function drawSpark() {
-  const it = P.sel, tok = ++P.token;
-  const k = S.src === 'e' ? 'e' : 'a';
-  const note = $('#sparkNote'), box = $('#spark');
-  if (!it || !box) return;
-  const pts = await series(it, k, P.tier, P.flag);
-  if (tok !== P.token || !$('#spark')) return;
-  if (pts.length < 2) { $('#sparkNote').textContent = `${SRC[k].name} history builds up as daily refreshes arrive.`; return; }
-  const vs = pts.map(p => p.value), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
-  const W = 280, H = 40;
-  const xy = pts.map((p, i) => [(i / (pts.length - 1)) * W, H - 4 - ((p.value - lo) / span) * (H - 8)]);
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${xy.map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--or)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
-  note.textContent = `${SRC[k].name}: ${fmt(vs[0])} → ${fmt(vs[vs.length - 1])} over ${pts.length - 1} change${pts.length > 2 ? 's' : ''}.`;
-}
-
 function initPicker() {
   const picker = $('#picker');
-  picker.addEventListener('click', e => { if (e.target.closest('[data-close]')) closePicker(); });
+  picker.addEventListener('click', e => {
+    if (e.target.closest('[data-pop-close]')) { closePop(); return; }
+    if (e.target.closest('[data-close]')) closePicker();
+  });
   $('#pickQ').addEventListener('input', e => { P.q = e.target.value; filterPicker(); });
   $('#pickQ').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && P.list[0]) { e.preventDefault(); selectItem(P.list[0]); }
+    if (e.key === 'Enter' && P.list[0]) { e.preventDefault(); P.qty = 1; P.tier = 0; P.flag = 0; showPop(P.list[0]); }
     if (e.key === 'ArrowDown') { e.preventDefault(); const t = $('.tile', $('#pickGrid')); if (t) t.focus(); }
   });
   $('#pickBoth').addEventListener('change', e => { P.both = e.target.checked; filterPicker(); });
   $('#pickKeep').addEventListener('change', e => { P.keep = e.target.checked; try { localStorage.setItem('parity:keep', P.keep ? '1' : '0'); } catch (err) { /* ignore */ } });
 
   const grid = $('#pickGrid');
-  grid.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) selectItem(DB.byId.get(t.dataset.id)); });
+  grid.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) { P.qty = 1; P.tier = 0; P.flag = 0; showPop(DB.byId.get(t.dataset.id)); } });
   grid.addEventListener('keydown', e => {
     const tiles = $$('.tile', grid), i = tiles.indexOf(document.activeElement);
     if (i < 0) return;
@@ -538,65 +586,41 @@ function initPicker() {
     const move = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
     if (move == null) return;
     e.preventDefault();
-    let n = i + move;
+    const n = i + move;
     if (n < 0) { $('#pickQ').focus(); return; }
-    while (n >= tiles.length && P.shown < P.list.length) { renderMorePicker(); n = Math.min(n, $$('.tile', grid).length - 1); break; }
-    const target = $$('.tile', grid)[Math.min(n, $$('.tile', grid).length - 1)];
+    if (n >= tiles.length && P.shown < P.list.length) renderMorePicker();
+    const all = $$('.tile', grid), target = all[Math.min(n, all.length - 1)];
     if (target) { target.focus(); target.scrollIntoView({ block: 'nearest' }); }
   });
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(es => { if (es[0].isIntersecting) renderMorePicker(); }, { root: $('#gridScroll'), rootMargin: '500px' }).observe($('#pickSentinel'));
   }
 
-  $('#detail').addEventListener('click', e => {
-    const b = e.target.closest('button');
-    if (!b || b.disabled) return;
-    const it = P.sel;
-    if (b.dataset.tier !== undefined) {
-      P.tier = +b.dataset.tier; if (!flagAvailable(it, P.tier, P.flag)) P.flag = 0;
-      renderDetail(); $(`[data-tier="${P.tier}"]`, $('#detail'))?.focus(); return;
-    }
-    if (b.dataset.flag !== undefined) { P.flag = +b.dataset.flag; renderDetail(); $(`[data-flag="${P.flag}"]`, $('#detail'))?.focus(); return; }
-    const act = b.dataset.act;
-    if (!act) return;
-    if (act === 'back') { $('#sheet').dataset.step = 'browse'; return; }
-    const entry = { id: it.id, t: P.tier, f: P.flag };
-    if (act === 'add') { if (addWithPop(P.side, entry)) toast(`${it.name} added to ${sideWord(P.side)}`); finishAdd(); }
-    else if (act === 'more') {
-      if (addWithPop(P.side, entry)) toast(`${it.name} added to ${sideWord(P.side)}`);
-      P.sel = null; renderDetail(); $('#sheet').dataset.step = 'browse'; $$('.tile', grid).forEach(t => t.setAttribute('aria-selected', 'false'));
-    } else if (P.edit) {
-      const { side, i } = P.edit;
-      if (act === 'save') { commit(() => { S[side][i] = entry; }); toast('Updated'); closePicker(); }
-      else if (act === 'dup') { if (addWithPop(side, { ...entry })) toast('Duplicated'); closePicker(); }
-      else if (act === 'move') {
-        const to = other(side);
-        if (S[to].length >= MAX_SLOTS) { toast(`${cap(sideWord(to))} side is full`); return; }
-        pops[to] = S[to].length;
-        commit(() => { const [x] = S[side].splice(i, 1); S[to].push({ ...x, id: entry.id, t: entry.t, f: entry.f }); });
-        closePicker();
-      } else if (act === 'remove') {
-        const name = it.name;
-        commit(() => { S[side].splice(i, 1); });
-        closePicker();
-        toast(`${name} removed`, { label: 'Undo', fn: () => undo() });
-      }
-    }
+  const card = $('#popCard');
+  card.addEventListener('click', e => {
+    const tg = e.target.closest('[data-tg]');
+    if (tg) { togglePop(tg.dataset.tg); return; }
+    const b = e.target.closest('[data-act]');
+    if (b) confirmPop(b.dataset.act);
+  });
+  card.addEventListener('change', e => {
+    if (e.target.id === 'popQty') { P.qty = +e.target.value || 1; updatePop(); }
   });
 
-  // keep focus inside the dialog
+  // keep focus inside whichever layer is on top
   picker.addEventListener('keydown', e => {
     if (e.key !== 'Tab') return;
-    const f = $$('button:not(:disabled), input, [href]', $('#sheet')).filter(x => x.offsetParent !== null);
+    const root = P.popOpen ? card : $('#sheet');
+    const f = $$('button:not(:disabled), input, select, [href]', root).filter(x => x.offsetParent !== null);
     if (!f.length) return;
     const first = f[0], last = f[f.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
   $('#sheet').tabIndex = -1;
-  $('#sheet').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && P.sel && !['BUTTON', 'INPUT', 'A'].includes(e.target.tagName)) {
-      const primary = $('[data-act="add"], [data-act="save"]', $('#detail')); if (primary) primary.click();
+  $('#pop').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !['BUTTON', 'SELECT', 'A'].includes(e.target.tagName)) {
+      e.preventDefault(); confirmPop(P.edit ? 'save' : 'add');
     }
   });
 }
@@ -644,9 +668,8 @@ function initList() {
     if (s) { L.sort = s.dataset.sort; filterTable(); return; }
     const q = e.target.closest('[data-lq]');
     if (q) {
-      const [side, id] = q.dataset.lq.split(':'), it = DB.byId.get(id);
-      if (it.variants) openPicker(side, null, it);
-      else if (addWithPop(side, { id, t: 0, f: 0 })) toast(`${it.name} added to ${sideWord(side)}`);
+      const [side, id] = q.dataset.lq.split(':');
+      openPicker(side, null, DB.byId.get(id));
     }
   });
   if ('IntersectionObserver' in window) new IntersectionObserver(es => { if (es[0].isIntersecting) moreTable(); }, { rootMargin: '600px' }).observe($('#listSentinel'));
@@ -687,8 +710,9 @@ function initKeys() {
       return;
     }
     if (P.open) {
-      if (e.key === 'Escape') { e.preventDefault(); closePicker(); }
-      else if (e.key === '/' && !typing) { e.preventDefault(); $('#pickQ').focus(); }
+      if (e.key === 'Escape') { e.preventDefault(); P.popOpen ? closePop() : closePicker(); }
+      else if (P.popOpen && !typing && ['f', 'r', 'n', 'm'].includes(e.key.toLowerCase()) && !e.altKey && !mod) { e.preventDefault(); togglePop(e.key.toLowerCase()); }
+      else if (e.key === '/' && !typing && !P.popOpen) { e.preventDefault(); $('#pickQ').focus(); }
       return;
     }
     if (typing || e.altKey || mod) return;
@@ -725,7 +749,7 @@ async function init() {
     if (what === 'src') {
       srcSeg.select(b => b.dataset.src === S.src);
       renderTrade();
-      if (P.open) { filterPicker(); renderDetail(); }
+      if (P.open) { if (!P.edit) filterPicker(); updatePop(); }
     } else if (what === 'fair') renderVerdict();
     else renderTrade();
   });
