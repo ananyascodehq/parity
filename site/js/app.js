@@ -33,6 +33,16 @@ document.addEventListener('error', e => {
 
 const arrow = m => `<i class="mv ${m.dir}" title="was ${fmt(m.from)}" aria-label="${m.dir === 'up' ? 'went up' : 'went down'}">${m.dir === 'up' ? '▲' : '▼'}</i>`;
 
+const STAR = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" stroke-linejoin="round"/></svg>';
+const DEMAND_WORD = ['', 'Low', 'Medium', 'High'];
+/* demand is published by amvgg only: Low = 1 star, Medium = 2, High = 3 */
+const demandLevel = it => { const d = it && it.a && it.a.d; return d === 'High' ? 3 : d === 'Medium' ? 2 : d === 'Low' ? 1 : 0; };
+function starsHTML(it) {
+  const n = demandLevel(it);
+  if (!n) return '';
+  return `<span class="stars n${n}" role="img" aria-label="${DEMAND_WORD[n]} demand" title="${DEMAND_WORD[n]} demand (amvgg)">${STAR.repeat(3)}</span>`;
+}
+
 function toast(msg, action) {
   const el = document.createElement('div');
   el.className = 'toast';
@@ -171,7 +181,7 @@ function slotHTML(side, e, i) {
   const label = `${it.name}${e.t ? ', ' + TIERS[e.t] : ''}${e.f ? ', ' + FLAGS[e.f] : ''}. Edit`;
   return `<button class="slot filled${animate ? '' : ' still'}" type="button" data-edit="${side}:${i}"${style} aria-label="${esc(label)}">`
     + (tags ? `<span class="s-tags">${tags}</span>` : '')
-    + `<span class="s-img">${imgTag(it)}</span><span class="s-name">${esc(it.name)}</span>${valHTML(it, e)}</button>`;
+    + `<span class="s-img">${imgTag(it)}</span><span class="s-name">${esc(it.name)}</span><span class="s-foot">${valHTML(it, e)}${starsHTML(it)}</span></button>`;
 }
 
 function renderSide(side) {
@@ -334,7 +344,7 @@ function tileHTML(it, i) {
   const vals = S.src === 'c' ? tileValue(it, 'a') + tileValue(it, 'e') : tileValue(it, S.src);
   return `<button class="tile" type="button" role="option" aria-selected="${!!(P.sel && P.sel.id === it.id)}" data-id="${esc(it.id)}">`
     + (missing ? `<span class="t-flag">Not on ${esc(missing)}</span>` : '')
-    + `<span class="t-img">${imgTag(it)}</span><span class="t-name">${esc(it.name)}</span><span class="t-val">${vals}</span></button>`;
+    + `<span class="t-img">${imgTag(it)}</span><span class="t-name">${esc(it.name)}</span><span class="t-foot"><span class="t-val">${vals}</span>${starsHTML(it)}</span></button>`;
 }
 
 function sortValue(it) {
@@ -466,8 +476,7 @@ function showPop(it) {
   fixFlag(it);
   P.popLast = document.activeElement;
   const edit = !!P.edit, room = Math.max(remaining(), 0);
-  const demand = it.a && it.a.d ? ` \u00B7 ${esc(it.a.d)} demand` : '';
-  const meta = `${it.rar ? `<i class="rar r-${esc(it.rar)}"></i>${esc(it.rar)} \u00B7 ` : ''}${esc(CAT_LABEL[it.cat] || 'Item')}${demand}${!it.a || !it.e ? ` \u00B7 only on ${it.a ? 'amvgg' : 'Elvebredd'}` : ''}`;
+  const meta = `${it.rar ? `<i class="rar r-${esc(it.rar)}"></i>${esc(it.rar)} \u00B7 ` : ''}${esc(CAT_LABEL[it.cat] || 'Item')}${!it.a || !it.e ? ` \u00B7 only on ${it.a ? 'amvgg' : 'Elvebredd'}` : ''}`;
   const qty = edit ? '' : `<label class="qty"><span class="sr">Quantity</span><select id="popQty" aria-label="Quantity">${Array.from({ length: Math.max(room, 1) }, (_, i) => `<option value="${i + 1}"${i + 1 === P.qty ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></label>`;
   const extras = edit ? `<div class="pop-extra"><button type="button" data-act="dup">Duplicate</button><button type="button" data-act="move">Move to ${sideWord(other(P.edit.side))}</button><button type="button" class="danger" data-act="remove">Remove</button></div>` : '';
   const hint = it.variants ? '<p class="pop-hint">Shortcuts: F, R, N, M. Enter to confirm.</p>' : '';
@@ -477,6 +486,7 @@ function showPop(it) {
     <h3 class="pop-name" id="popName">${esc(it.name)}</h3>
     <p class="pop-meta">${meta}</p>
     <div class="pop-vals" id="popVals" aria-live="polite"></div>
+    <p class="pop-demand">${demandLevel(it) ? `Demand ${starsHTML(it)} <span>${DEMAND_WORD[demandLevel(it)]}</span>` : '<span>No demand rating for this item</span>'}</p>
     ${it.variants ? `<div class="tgs" role="group" aria-label="Variant">${TG.map(([k, l, w]) => `<button class="tg" type="button" data-tg="${k}" aria-pressed="false" aria-label="${w}"><b>${l}</b><span>${w}</span></button>`).join('')}</div>` : ''}
     <div class="pop-act">${qty}<button class="btn primary" type="button" data-act="${edit ? 'save' : 'add'}">${edit ? 'Save' : `Add to ${sideWord(P.side)}`}</button></div>
     ${extras}${edit ? '' : hint}`;
@@ -604,7 +614,7 @@ function rowHTML(it) {
     const p = price(it, k, L.tier, 0), m = movement(it, k, L.tier, 0);
     return p == null ? `<div class="cell num ${k} none" role="cell">—</div>` : `<div class="cell num ${k}" role="cell">${fmt(p)}${m ? arrow(m) : ''}</div>`;
   };
-  const d = it.a && it.a.d ? `<span class="pill-d ${esc(it.a.d.toLowerCase())}">${esc(it.a.d)}</span>` : '';
+  const d = starsHTML(it);
   return `<div class="trow" role="row"><div class="cell name" role="cell"><span class="thumb">${imgTag(it)}</span><span class="nm"><b>${esc(it.name)}</b><small>${it.rar ? esc(it.rar) + ' · ' : ''}${esc(CAT_LABEL[it.cat] || '')}</small></span></div>${cell('a')}${cell('e')}<div class="cell dem" role="cell">${d}</div><div class="cell act" role="cell"><button class="mini" type="button" data-lq="you:${esc(it.id)}">+ You</button><button class="mini" type="button" data-lq="them:${esc(it.id)}">+ Them</button></div></div>`;
 }
 function filterTable() {
