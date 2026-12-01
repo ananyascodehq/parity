@@ -1,8 +1,9 @@
 // Trade state: two sides, active source, undo/redo, persistence (URL hash + localStorage).
-import { MAX_SLOTS } from './data.js';
+import { MAX_SLOTS, MODE } from './data.js';
 
 const KEY = 'parity:v1';
-export const S = { src: 'a', you: [], them: [], fair: 0.05 };
+export const S = { src: 'a', you: [], them: [], fair: 0.05, mode: 'b', demand: true, defs: { f: 1, r: 1, n: 0, m: 0 } };
+const PREFS = 'parity:prefs';
 let past = [], future = [];
 const subs = new Set();
 
@@ -24,6 +25,7 @@ export function hash() {
   if (S.you.length) p.set('y', enc(S.you));
   if (S.them.length) p.set('t', enc(S.them));
   if (S.fair !== 0.05) p.set('r', String(Math.round(S.fair * 100)));
+  if (S.mode !== 'b') p.set('m', S.mode);
   return '#' + p.toString();
 }
 
@@ -32,7 +34,26 @@ function persist() {
   try { const h = hash(); if (h !== location.hash) history.replaceState(null, '', h); } catch (e) { /* sandboxed */ }
 }
 
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS) || 'null');
+    if (!p) return;
+    if (['b', 'f', 'r'].includes(p.mode)) S.mode = p.mode;
+    if (typeof p.demand === 'boolean') S.demand = p.demand;
+    if (p.defs) S.defs = { f: +!!p.defs.f, r: +!!p.defs.r, n: +!!p.defs.n, m: +(!p.defs.n && !!p.defs.m) };
+  } catch (e) { /* ignore */ }
+}
+function savePrefs() {
+  try { localStorage.setItem(PREFS, JSON.stringify({ mode: S.mode, demand: S.demand, defs: S.defs })); } catch (e) { /* ignore */ }
+}
+
 export function restore() {
+  loadPrefs();
+  if (location.hash.length > 1) {
+    const mp = new URLSearchParams(location.hash.slice(1)).get('m');
+    if (['b', 'f', 'r'].includes(mp)) S.mode = mp;   // a shared link keeps its units
+  }
+  MODE.m = S.mode;
   let from = null;
   if (location.hash.length > 1) {
     const p = new URLSearchParams(location.hash.slice(1));
@@ -70,6 +91,9 @@ export function undo() { if (!past.length) return false; future.push(snap()); ap
 export function redo() { if (!future.length) return false; past.push(snap()); apply(future.pop()); return true; }
 export function setSource(src) { if (S.src === src) return; S.src = src; persist(); emit('src'); }
 export function setFair(f) { S.fair = f; persist(); emit('fair'); }
+export function setMode(m) { if (!['b', 'f', 'r'].includes(m) || S.mode === m) return; S.mode = m; MODE.m = m; savePrefs(); persist(); emit('mode'); }
+export function setDemand(on) { S.demand = !!on; savePrefs(); emit('prefs'); }
+export function setDefs(d) { S.defs = { f: +!!d.f, r: +!!d.r, n: +!!d.n, m: +(!d.n && !!d.m) }; savePrefs(); emit('prefs'); }
 export function addEntry(side, entry) {
   if (S[side].length >= MAX_SLOTS) return false;
   commit(() => S[side].push(entry));

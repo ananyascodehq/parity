@@ -49,6 +49,8 @@ MIN_RATIO = 0.8        # a source returning < 80% of its previous item count is 
 KEEP_CHANGE_DAYS = 7   # how long an item keeps its "previous value" marker
 CLIENT_TIMEOUT = 900   # seconds
 SHORT = {"amvgg": "a", "elvebredd": "e"}
+SCHEMA = 2   # 2: amvgg no-potion values + per-variant demand (dm), units in meta
+RP_FACTOR = 143  # amvgg "Ride Pot" mode: value x 143 (measured on amvgg.com, 1 RP = 1/143)
 
 RARITY_MAP = {
     "common": "Common", "commom": "Common",
@@ -143,6 +145,16 @@ def filled(v: list) -> int:
     return sum(1 for tier in v for x in tier if x is not None)
 
 
+LEVEL = {"low": 1, "medium": 2, "high": 3}
+
+
+def pack_demands(dem) -> list | None:
+    if not dem:
+        return None
+    out = [[LEVEL.get(str(x).lower(), 0) if x else 0 for x in (dem.get(t) or [None] * 4)] for t in ("normal", "neon", "mega_neon")]
+    return out if any(any(r) for r in out) else None
+
+
 def norm_amvgg(item: dict) -> dict:
     cat = item.get("category") or "other"
     parts = (item.get("source_url") or "").split("/")
@@ -153,6 +165,7 @@ def norm_amvgg(item: dict) -> dict:
         "name": item["name"], "cat": cat, "rar": norm_rarity(item.get("rarity")),
         "img": item.get("image_url"), "url": item.get("source_url"),
         "v": pack_values(item.get("values")), "d": demand.title() if demand else None,
+        "dm": pack_demands(item.get("demands")),
     }
 
 
@@ -162,7 +175,7 @@ def norm_elve(item: dict) -> dict:
     return {
         "name": item["name"], "cat": cat, "rar": norm_rarity(item.get("rarity")),
         "img": item.get("image_url"), "url": item.get("source_url"),
-        "v": pack_values(item.get("values")), "d": None,
+        "v": pack_values(item.get("values")), "d": None, "dm": None,
     }
 
 
@@ -240,6 +253,8 @@ def build_items(pairs, prev_items: dict, today: str, changes: dict) -> list[dict
             if not src:
                 continue
             block = {"v": src["v"], "d": src["d"]}
+            if src.get("dm"):
+                block["dm"] = src["dm"]
             old = prev.get(short)
             if old:
                 if old["v"] != src["v"]:
@@ -278,6 +293,9 @@ def main() -> int:
         except json.JSONDecodeError:
             log("previous combined.json unreadable; treating as first run")
     prev_meta = prev.get("meta", {})
+    if prev_meta.get("schema_version") != SCHEMA:
+        log("data format changed since last run: not flagging price changes this time")
+        prev = {}
     prev_items = {i["id"]: i for i in prev.get("items", [])}
 
     raw = {}
@@ -303,7 +321,15 @@ def main() -> int:
     items = build_items(pairs, prev_items, today, changes)
 
     both = sum(1 for i in items if i["a"] and i["e"])
+    def unit_of(items_, key):
+        for it in items_:
+            if it["id"] == "frost-dragon" and it.get(key):
+                v = it[key]["v"][0]
+                return v[3] if v[3] is not None else v[0]
+        return None
+    units = {"frost": {"a": unit_of(items, "a"), "e": unit_of(items, "e")}, "rp": {"a": RP_FACTOR}}
     meta = {
+        "schema_version": SCHEMA, "units": units,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "date": today,
         "total": len(items), "both": both,

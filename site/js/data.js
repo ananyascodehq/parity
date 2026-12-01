@@ -41,22 +41,39 @@ export async function loadData() {
 }
 
 /** Value of an item variant on one site (null = not listed). Falls back from fly/ride to the tier's base value. */
-export function price(item, src, tier = 0, flag = 0) {
-  const b = item && item[src];
-  if (!b) return null;
-  const t = b.v[tier];
-  if (!t) return null;
-  const v = t[flag];
-  if (v != null) return v;
-  return t[0] != null ? t[0] : null;
+/* Value modes (amvgg's "Value Mode"): b = baseless (raw), f = Frost (divide by Frost Dragon), r = Ride Pot (x143, amvgg only) */
+export const MODE = { m: 'b' };
+export const MODES = [['b', 'Baseless', ''], ['f', 'Frost', 'FD'], ['r', 'Ride Pot', 'RP']];
+export function conv(src, v) {
+  if (v == null) return null;
+  const u = DB.meta && DB.meta.units;
+  if (MODE.m === 'f') { const d = u && u.frost && u.frost[src]; return d ? v / d : v; }
+  if (MODE.m === 'r') return src === 'a' && u && u.rp ? Math.round(v * u.rp.a * 20) / 20 : v; // Elvebredd has no ride pot unit
+  return v;
 }
+export function unitLabel(src) { return MODE.m === 'f' ? 'FD' : MODE.m === 'r' && src === 'a' ? 'RP' : ''; }
 
-export function prevPrice(item, src, tier = 0, flag = 0) {
-  const b = item && item[src];
-  if (!b || !b.p) return null;
-  const t = b.p[tier];
+const raw = (b, which, tier, flag) => {
+  const t = b && b[which] && b[which][tier];
   if (!t) return null;
   return t[flag] != null ? t[flag] : t[0] != null ? t[0] : null;
+};
+/** Value of an item variant on one site in the current value mode (null = not listed). */
+export function price(item, src, tier = 0, flag = 0) {
+  return conv(src, raw(item && item[src], 'v', tier, flag));
+}
+export function prevPrice(item, src, tier = 0, flag = 0) {
+  const b = item && item[src];
+  return b && b.p ? conv(src, raw(b, 'p', tier, flag)) : null;
+}
+
+/** Demand 0-3 for a specific variant (amvgg only). tier 0-2, flag 0-3 (3 = fly+ride). */
+export function demandLevel(it, t = 0, f = 3) {
+  const b = it && it.a;
+  if (!b) return 0;
+  const n = b.dm && b.dm[t] && b.dm[t][f];
+  if (n) return n;
+  return b.d === 'High' ? 3 : b.d === 'Medium' ? 2 : b.d === 'Low' ? 1 : 0;
 }
 
 export function tierAvailable(item, tier) {
@@ -86,9 +103,9 @@ export function movement(item, src, tier, flag) {
 export function round(n) { return Math.round(n * 10000) / 10000; }
 
 export function fmt(n) {
-  if (n == null || Number.isNaN(n)) return '—';
+  if (n == null || Number.isNaN(n)) return '\u2014';
   const a = Math.abs(n);
-  const d = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : 3;
+  const d = a >= 10000 ? 0 : a >= 1000 ? 1 : a >= 1 ? 2 : 3;
   return n.toLocaleString('en-US', { maximumFractionDigits: d });
 }
 export function pct(n, d = 1) { return (Math.abs(n) * 100).toFixed(d).replace(/\.0$/, '') + '%'; }

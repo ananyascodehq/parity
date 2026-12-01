@@ -444,3 +444,23 @@ h1 { font: 400 clamp(38px, 6.2vw, 76px)/1.02 var(--serif); letter-spacing: -.025
 .pop-demand { margin-top: 10px; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); }
 .pop-demand .stars svg { width: 17px; height: 17px; }
 .pop-demand span:last-child { color: var(--ink2); }
+
+/* ---------- settings: value mode, default pet type, demand ---------- */
+.stage-head { position: relative; }
+.badge { font-style: normal; font: 700 10.5px/1 var(--sans); letter-spacing: .04em; padding: 3px 5px; border-radius: 4px; background: var(--or); color: #141413; }
+.settings { position: absolute; right: 0; top: 62px; z-index: 12; width: min(360px, 100%); padding: 6px 18px; background: var(--card); border-radius: var(--r3); box-shadow: 0 0 0 1px var(--line2), 0 18px 40px -16px rgba(0, 0, 0, .4); animation: card .16s var(--ease) both; transform-origin: top right; }
+.settings[hidden] { display: none; }
+.s-group { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.s-group:last-child { border-bottom: 0; }
+.s-title { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 9px; }
+.s-row { display: flex; align-items: center; justify-content: space-between; }
+.s-row .s-title { margin: 0; }
+.s-note { margin-top: 9px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.s-tgs { margin-top: 0; justify-content: flex-start; }
+.s-tgs .tg { width: 58px; }
+.settings .seg { display: flex; width: 100%; }
+.settings .seg button { flex: 1; justify-content: center; }
+.u { margin-left: 5px; font: 600 11px/1 var(--sans); letter-spacing: .04em; color: var(--muted); }
+.side-total .val .u { font-size: 12px; align-self: center; }
+.pv .u { margin-left: 0; }
+@media (max-width: 760px) { .settings { top: auto; right: 0; left: 0; width: auto; position: fixed; bottom: 12px; margin-inline: 12px; z-index: 70; } }

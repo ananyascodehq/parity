@@ -1,9 +1,9 @@
 import {
   DB, loadData, MAX_SLOTS, TIERS, TIER_SHORT, FLAGS, SRC, CATS, CAT_LABEL,
-  price, tierAvailable, flagAvailable, movement, round, fmt, pct, esc, loose, isRecent,
+  price, tierAvailable, flagAvailable, movement, round, fmt, pct, esc, loose, isRecent, demandLevel as demandOf, MODES, unitLabel, conv,
 } from './data.js';
 import {
-  S, subscribe, restore, sanitize, commit, undo, redo, canUndo, canRedo, setSource, setFair, addEntry, hash,
+  S, subscribe, restore, sanitize, commit, undo, redo, canUndo, canRedo, setSource, setFair, addEntry, hash, setMode, setDemand, setDefs,
 } from './state.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -36,9 +36,11 @@ const arrow = m => `<i class="mv ${m.dir}" title="was ${fmt(m.from)}" aria-label
 const STAR = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" stroke-linejoin="round"/></svg>';
 const DEMAND_WORD = ['', 'Low', 'Medium', 'High'];
 /* demand is published by amvgg only: Low = 1 star, Medium = 2, High = 3 */
-const demandLevel = it => { const d = it && it.a && it.a.d; return d === 'High' ? 3 : d === 'Medium' ? 2 : d === 'Low' ? 1 : 0; };
-function starsHTML(it) {
-  const n = demandLevel(it);
+const defTier = () => (S.defs.m ? 2 : S.defs.n ? 1 : 0);
+const defFlag = () => (S.defs.f ? 1 : 0) | (S.defs.r ? 2 : 0);
+function starsHTML(it, t = 0, f = 3) {
+  if (!S.demand) return '';
+  const n = demandOf(it, t, f);
   if (!n) return '';
   return `<span class="stars n${n}" role="img" aria-label="${DEMAND_WORD[n]} demand" title="${DEMAND_WORD[n]} demand (amvgg)">${STAR.repeat(3)}</span>`;
 }
@@ -150,7 +152,7 @@ function seg(root, onChange) {
 
 /* ------------------------------------------------------------------ trade: slots, totals, verdict */
 const pops = { you: -1, them: -1, all: false };
-let srcSeg, listTierSeg;
+let srcSeg, listTierSeg, modeSeg;
 
 const total = (entries, src) => {
   let sum = 0, miss = 0;
@@ -181,7 +183,7 @@ function slotHTML(side, e, i) {
   const label = `${it.name}${e.t ? ', ' + TIERS[e.t] : ''}${e.f ? ', ' + FLAGS[e.f] : ''}. Edit`;
   return `<button class="slot filled${animate ? '' : ' still'}" type="button" data-edit="${side}:${i}"${style} aria-label="${esc(label)}">`
     + (tags ? `<span class="s-tags">${tags}</span>` : '')
-    + `<span class="s-img">${imgTag(it)}</span><span class="s-name">${esc(it.name)}</span><span class="s-foot">${valHTML(it, e)}${starsHTML(it)}</span></button>`;
+    + `<span class="s-img">${imgTag(it)}</span><span class="s-name">${esc(it.name)}</span><span class="s-foot">${valHTML(it, e)}${starsHTML(it, e.t, e.f)}</span></button>`;
 }
 
 function renderSide(side) {
@@ -205,7 +207,7 @@ function renderTotals() {
   for (const side of ['you', 'them']) {
     const el = $('#total' + cap(side));
     el.dataset.mode = S.src;
-    for (const k of ['a', 'e']) countTo($(`.tv.${k} em`, el), total(S[side], k).sum);
+    for (const k of ['a', 'e']) { countTo($(`.tv.${k} em`, el), total(S[side], k).sum); $(`.tv.${k} .u`, el).textContent = unitLabel(k); }
     const note = $('#note' + cap(side));
     const parts = [];
     for (const k of (S.src === 'c' ? ['a', 'e'] : [S.src])) {
@@ -214,9 +216,11 @@ function renderTotals() {
     }
     note.innerHTML = parts.length ? parts.join(' &middot; ') + ' (counted as 0)' : '';
   }
-  $('#stageSub').textContent = S.src === 'c'
-    ? 'Showing both sites. Each uses its own scale, so verdicts are judged per site.'
-    : `Add up to ${MAX_SLOTS} items per side. Using ${SRC[S.src].name} values.`;
+  const un = DB.meta.units;
+  const modeNote = S.mode === 'f' ? ' In Frost Dragons (FD).' : S.mode === 'r' ? ` In ride potions (RP)${S.src === 'e' ? ', which Elvebredd does not have, so its values stay raw' : ''}.` : '';
+  $('#stageSub').textContent = (S.src === 'c'
+    ? (S.mode === 'f' ? 'Showing both sites, each in Frost Dragons, so the numbers line up.' : 'Showing both sites. Each uses its own scale, so verdicts are judged per site.')
+    : `Add up to ${MAX_SLOTS} items per side. Using ${SRC[S.src].name} values.`) + (S.src === 'c' && S.mode === 'f' ? '' : modeNote);
 }
 
 const LABEL = { win: 'Win', fair: 'Fair', loss: 'Loss' };
@@ -289,7 +293,7 @@ function addWithPop(side, entry) {
 function initTrade() {
   const stage = $('#stage');
   for (const side of ['you', 'them']) {
-    $('#total' + cap(side)).innerHTML = '<span class="tv a"><i class="seg-dot a"></i><em>0</em></span><span class="tv e"><i class="seg-dot e"></i><em>0</em></span>';
+    $('#total' + cap(side)).innerHTML = '<span class="tv a"><i class="seg-dot a"></i><em>0</em><small class="u"></small></span><span class="tv e"><i class="seg-dot e"></i><em>0</em><small class="u"></small></span>';
   }
   stage.addEventListener('click', e => {
     const add = e.target.closest('[data-add]');
@@ -338,18 +342,18 @@ try { P.keep = localStorage.getItem('parity:keep') === '1'; } catch (e) { /* ign
 const CHUNK = 72;
 const isMobile = () => matchMedia('(max-width: 900px)').matches;
 
-function tileValue(it, k) { const p = price(it, k, 0, 0); return p == null ? `<span class="${k} none">n/a</span>` : `<span class="${k}">${fmt(p)}</span>`; }
+function tileValue(it, k) { const p = price(it, k, defTier(), defFlag()); return p == null ? `<span class="${k} none">n/a</span>` : `<span class="${k}">${fmt(p)}</span>`; }
 function tileHTML(it, i) {
   const missing = S.src === 'c' ? (!it.a || !it.e ? (!it.a ? 'amvgg' : 'Elvebredd') : '') : (!it[S.src] ? SRC[S.src].name : '');
   const vals = S.src === 'c' ? tileValue(it, 'a') + tileValue(it, 'e') : tileValue(it, S.src);
   return `<button class="tile" type="button" role="option" aria-selected="${!!(P.sel && P.sel.id === it.id)}" data-id="${esc(it.id)}">`
     + (missing ? `<span class="t-flag">Not on ${esc(missing)}</span>` : '')
-    + `<span class="t-img">${imgTag(it)}</span><span class="t-name">${esc(it.name)}</span><span class="t-foot"><span class="t-val">${vals}</span>${starsHTML(it)}</span></button>`;
+    + `<span class="t-img">${imgTag(it)}</span><span class="t-name">${esc(it.name)}</span><span class="t-foot"><span class="t-val">${vals}</span>${starsHTML(it, defTier(), defFlag())}</span></button>`;
 }
 
 function sortValue(it) {
   const k = S.src === 'e' ? 'e' : 'a';
-  const v = price(it, k, 0, 0);
+  const v = price(it, k, defTier(), defFlag());
   return v == null ? -1 : v;
 }
 
@@ -396,7 +400,7 @@ function openPicker(side, editIdx = null, preselect = null, viaKey = false) {
     const e = S[side][editIdx];
     P.sel = DB.byId.get(e.id); P.tier = e.t; P.flag = e.f; P.cat = P.sel.cat;
   } else if (preselect) {
-    P.sel = preselect; P.cat = preselect.cat;
+    P.sel = preselect; P.cat = preselect.cat; applyDefs();
   }
   const counts = {};
   for (const it of DB.items) counts[it.cat] = (counts[it.cat] || 0) + 1;
@@ -427,6 +431,7 @@ function closePicker() {
 /* ---- the popup ---- */
 const TG = [['f', 'F', 'Fly'], ['r', 'R', 'Ride'], ['n', 'N', 'Neon'], ['m', 'M', 'Mega']];
 const remaining = () => MAX_SLOTS - S[P.side].length;
+function applyDefs() { P.qty = 1; P.tier = defTier(); P.flag = defFlag(); }
 
 function tgState(it, k) {
   if (k === 'f') return { on: !!(P.flag & 1), off: !(flagAvailable(it, P.tier, 1) || flagAvailable(it, P.tier, 3)) };
@@ -455,13 +460,15 @@ function popValsHTML(it) {
     const p = price(it, k, P.tier, P.flag), m = movement(it, k, P.tier, P.flag);
     if (p == null) return `<span class="pv none"><i class="seg-dot ${k}"></i>Not on ${SRC[k].name}</span>`;
     const total = q > 1 ? `<small>\u00D7 ${q} = ${fmt(round(p * q))}</small>` : '';
-    return `<span class="pv"><i class="seg-dot ${k}"></i><b>${fmt(p)}</b>${m ? arrow(m) : ''}${total}</span>`;
+    return `<span class="pv"><i class="seg-dot ${k}"></i><b>${fmt(p)}</b>${unitLabel(k) ? `<small class="u">${unitLabel(k)}</small>` : ''}${m ? arrow(m) : ''}${total}</span>`;
   }).join('');
 }
 function updatePop() {
   const it = P.sel;
   if (!it || !P.popOpen) return;
   $('#popVals').innerHTML = popValsHTML(it);
+  const dn = demandOf(it, P.tier, P.flag);
+  $('#popDemand').innerHTML = !S.demand ? '' : dn ? `Demand ${starsHTML(it, P.tier, P.flag)} <span>${DEMAND_WORD[dn]}</span>` : '<span>No demand rating for this item</span>';
   for (const [k] of TG) {
     const b = $(`[data-tg="${k}"]`, $('#popCard'));
     if (!b) continue;
@@ -486,7 +493,7 @@ function showPop(it) {
     <h3 class="pop-name" id="popName">${esc(it.name)}</h3>
     <p class="pop-meta">${meta}</p>
     <div class="pop-vals" id="popVals" aria-live="polite"></div>
-    <p class="pop-demand">${demandLevel(it) ? `Demand ${starsHTML(it)} <span>${DEMAND_WORD[demandLevel(it)]}</span>` : '<span>No demand rating for this item</span>'}</p>
+    <p class="pop-demand" id="popDemand"></p>
     ${it.variants ? `<div class="tgs" role="group" aria-label="Variant">${TG.map(([k, l, w]) => `<button class="tg" type="button" data-tg="${k}" aria-pressed="false" aria-label="${w}"><b>${l}</b><span>${w}</span></button>`).join('')}</div>` : ''}
     <div class="pop-act">${qty}<button class="btn primary" type="button" data-act="${edit ? 'save' : 'add'}">${edit ? 'Save' : `Add to ${sideWord(P.side)}`}</button></div>
     ${extras}${edit ? '' : hint}`;
@@ -551,14 +558,14 @@ function initPicker() {
   });
   $('#pickQ').addEventListener('input', e => { P.q = e.target.value; filterPicker(); });
   $('#pickQ').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && P.list[0]) { e.preventDefault(); P.qty = 1; P.tier = 0; P.flag = 0; showPop(P.list[0]); }
+    if (e.key === 'Enter' && P.list[0]) { e.preventDefault(); applyDefs(); showPop(P.list[0]); }
     if (e.key === 'ArrowDown') { e.preventDefault(); const t = $('.tile', $('#pickGrid')); if (t) t.focus(); }
   });
   $('#pickBoth').addEventListener('change', e => { P.both = e.target.checked; filterPicker(); });
   $('#pickKeep').addEventListener('change', e => { P.keep = e.target.checked; try { localStorage.setItem('parity:keep', P.keep ? '1' : '0'); } catch (err) { /* ignore */ } });
 
   const grid = $('#pickGrid');
-  grid.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) { P.qty = 1; P.tier = 0; P.flag = 0; showPop(DB.byId.get(t.dataset.id)); } });
+  grid.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) { applyDefs(); showPop(DB.byId.get(t.dataset.id)); } });
   grid.addEventListener('keydown', e => {
     const tiles = $$('.tile', grid), i = tiles.indexOf(document.activeElement);
     if (i < 0) return;
@@ -611,17 +618,17 @@ const LCHUNK = 60;
 
 function rowHTML(it) {
   const cell = k => {
-    const p = price(it, k, L.tier, 0), m = movement(it, k, L.tier, 0);
+    const p = price(it, k, L.tier, defFlag()), m = movement(it, k, L.tier, defFlag());
     return p == null ? `<div class="cell num ${k} none" role="cell">—</div>` : `<div class="cell num ${k}" role="cell">${fmt(p)}${m ? arrow(m) : ''}</div>`;
   };
-  const d = starsHTML(it);
+  const d = starsHTML(it, L.tier, defFlag());
   return `<div class="trow" role="row"><div class="cell name" role="cell"><span class="thumb">${imgTag(it)}</span><span class="nm"><b>${esc(it.name)}</b><small>${it.rar ? esc(it.rar) + ' · ' : ''}${esc(CAT_LABEL[it.cat] || '')}</small></span></div>${cell('a')}${cell('e')}<div class="cell dem" role="cell">${d}</div><div class="cell act" role="cell"><button class="mini" type="button" data-lq="you:${esc(it.id)}">+ You</button><button class="mini" type="button" data-lq="them:${esc(it.id)}">+ Them</button></div></div>`;
 }
 function filterTable() {
   const toks = L.q.trim().toLowerCase().split(/\s+/).map(loose).filter(Boolean);
   let arr = DB.items.filter(it => (L.cat === 'all' || it.cat === L.cat) && (!L.both || (it.a && it.e)) && toks.every(t => it.k.includes(t))
     && (L.tier === 0 || tierAvailable(it, L.tier)));
-  const val = (it, k) => { const p = price(it, k, L.tier, 0); return p == null ? -1 : p; };
+  const val = (it, k) => { const p = price(it, k, L.tier, defFlag()); return p == null ? -1 : p; };
   if (L.sort === 'name') arr.sort((x, y) => x.name.localeCompare(y.name));
   else arr.sort((x, y) => (val(y, L.sort) - val(x, L.sort)) || x.name.localeCompare(y.name));
   L.list = arr; L.shown = 0;
@@ -676,7 +683,42 @@ function renderMoves() {
     return;
   }
   $('#changesNote').textContent = `${out.length} change${out.length === 1 ? '' : 's'} in the last few days. Biggest moves first.`;
-  box.innerHTML = out.slice(0, 24).map(m => `<div class="move"><span class="thumb">${imgTag(m.it)}</span><span class="nm"><b>${esc(m.it.name)}</b><small><i class="seg-dot ${m.k}"></i>${SRC[m.k].name}${m.t ? ' · ' + TIER_SHORT[m.t] : ''}</small></span><span class="delta ${m.r > 0 ? 'up' : 'down'}"><b>${m.r > 0 ? '▲' : '▼'} ${pct(m.r)}</b><span>${fmt(m.from)} → ${fmt(m.to)}</span></span></div>`).join('');
+  box.innerHTML = out.slice(0, 24).map(m => `<div class="move"><span class="thumb">${imgTag(m.it)}</span><span class="nm"><b>${esc(m.it.name)}</b><small><i class="seg-dot ${m.k}"></i>${SRC[m.k].name}${m.t ? ' · ' + TIER_SHORT[m.t] : ''}</small></span><span class="delta ${m.r > 0 ? 'up' : 'down'}"><b>${m.r > 0 ? '▲' : '▼'} ${pct(m.r)}</b><span>${fmt(conv(m.k, m.from))} → ${fmt(conv(m.k, m.to))}</span></span></div>`).join('');
+}
+
+/* ------------------------------------------------------------------ settings (value mode, demand, default pet type) */
+function modeNoteText() {
+  const u = DB.meta.units || {};
+  if (S.mode === 'f') return `Every value is divided by that site's Frost Dragon (amvgg ${u.frost && u.frost.a}, Elvebredd ${u.frost && u.frost.e}), so both sites share one unit.`;
+  if (S.mode === 'r') return 'amvgg values are multiplied by 143 to give ride potions. Elvebredd has no ride pot unit, so it stays in its own scale.';
+  return 'Raw values, exactly as each site lists them.';
+}
+function updateSettingsUI() {
+  for (const k of ['f', 'r', 'n', 'm']) { const b = $(`#defTg [data-def="${k}"]`); if (b) b.setAttribute('aria-pressed', String(!!S.defs[k])); }
+  if (modeSeg) modeSeg.select(b => b.dataset.mode === S.mode);
+  $('#demandToggle').checked = S.demand;
+  $('#modeNote').textContent = modeNoteText();
+  const u = (MODES.find(m => m[0] === S.mode) || [])[2] || '';
+  const badge = $('#settingsBadge');
+  badge.textContent = u; badge.hidden = !u;
+}
+function initSettings() {
+  const btn = $('#settingsBtn'), pop = $('#settings');
+  const open = on => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
+  btn.addEventListener('click', e => { e.stopPropagation(); open(pop.hidden); });
+  document.addEventListener('click', e => { if (!pop.hidden && !e.target.closest('#settings') && !e.target.closest('#settingsBtn')) open(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden && !P.open) { open(false); btn.focus(); } });
+  modeSeg = seg($('#modeSeg'), b => setMode(b.dataset.mode));
+  $('#demandToggle').addEventListener('change', e => setDemand(e.target.checked));
+  $('#defTg').addEventListener('click', e => {
+    const b = e.target.closest('[data-def]');
+    if (!b) return;
+    const k = b.dataset.def, d = { ...S.defs };
+    if (k === 'f' || k === 'r') d[k] = d[k] ? 0 : 1;
+    else { const on = !d[k]; d.n = 0; d.m = 0; d[k] = on ? 1 : 0; }
+    setDefs(d);
+  });
+  updateSettingsUI();
 }
 
 /* ------------------------------------------------------------------ keyboard */
@@ -724,11 +766,14 @@ async function init() {
   const when = new Date(m.generated_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   $('#freshness').textContent = `Updated ${when} · ${m.total.toLocaleString('en-US')} items · ${m.both.toLocaleString('en-US')} on both sites`;
 
-  initTrade(); initPicker(); initList(); renderMoves(); initKeys();
+  initTrade(); initPicker(); initList(); renderMoves(); initKeys(); initSettings();
   subscribe(what => {
     if (what === 'src') {
       srcSeg.select(b => b.dataset.src === S.src);
       renderTrade();
+      if (P.open) { if (!P.edit) filterPicker(); updatePop(); }
+    } else if (what === 'mode' || what === 'prefs') {
+      renderTrade(); filterTable(); renderMoves(); updateSettingsUI();
       if (P.open) { if (!P.edit) filterPicker(); updatePop(); }
     } else if (what === 'fair') renderVerdict();
     else renderTrade();

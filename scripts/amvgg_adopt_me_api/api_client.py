@@ -209,43 +209,30 @@ def build_pet_output(slug: str, pet: dict, output_category: str) -> dict:
     """
     name = pet.get("name") or unquote(slug).replace("_", " ")
 
-    reg = to_float(pet.get("regularValue"))
-    f_v = to_float(pet.get("fValue"))
-    r_v = to_float(pet.get("rValue"))
-    neo = to_float(pet.get("neonValue"))
-    nf  = to_float(pet.get("nfValue"))
-    nr  = to_float(pet.get("nrValue"))
-    meg = to_float(pet.get("megaValue"))
-    mf  = to_float(pet.get("mfValue"))
-    mr  = to_float(pet.get("mrValue"))
+    # amvgg's popup opens with Fly and Ride both ON. That fly+ride value is the "regular"
+    # field. The no-potion value is its own field (np*). Verified against the live site:
+    #   F+R on = regularValue, F only = fValue, R only = rValue, none = npRegularValue.
+    g = lambda k: to_float(pet.get(k))
+    v = {
+        "normal":    {"base": g("npRegularValue"), "fly": g("fValue"),  "ride": g("rValue"),  "fly_ride": g("regularValue")},
+        "neon":      {"base": g("npNeonValue"),    "fly": g("nfValue"), "ride": g("nrValue"), "fly_ride": g("neonValue")},
+        "mega_neon": {"base": g("npMegaValue"),    "fly": g("mfValue"), "ride": g("mrValue"), "fly_ride": g("megaValue")},
+    }
+    d = lambda k: clean_demand(pet.get(k))
+    # demand for every variant, same order as the values: [no potion, fly, ride, fly+ride]
+    demands = {
+        "normal":    [d("npRegularDemand"), d("fDemand"),  d("rDemand"),  d("regularDemand")],
+        "neon":      [d("npNeonDemand"),    d("nfDemand"), d("nrDemand"), d("neonDemand")],
+        "mega_neon": [d("npMegaDemand"),    d("mfDemand"), d("mrDemand"), d("megaDemand")],
+    }
 
-    # The site's default page shows the fly+ride variant; regularValue == fly_ride.
-    # base mirrors fly_ride since the site tracks the FR form as the primary value.
     return {
         "id": make_id(name),
         "name": name,
         "category": output_category,
         "rarity": clean_rarity(pet.get("rarity")),
-        "values": {
-            "normal": {
-                "base":     reg,
-                "fly":      f_v,
-                "ride":     r_v,
-                "fly_ride": reg,
-            },
-            "neon": {
-                "base":     neo,
-                "fly":      nf,
-                "ride":     nr,
-                "fly_ride": neo,
-            },
-            "mega_neon": {
-                "base":     meg,
-                "fly":      mf,
-                "ride":     mr,
-                "fly_ride": meg,
-            },
-        },
+        "values": v,
+        "demands": demands,
         "demand": clean_demand(pet.get("regularDemand")),
         "trend": None,
         "image_url": f"{BASE_URL}/items/{name.replace(' ', '%20')}.webp",
