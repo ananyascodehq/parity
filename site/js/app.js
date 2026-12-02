@@ -5,6 +5,7 @@ import {
 import {
   S, subscribe, restore, sanitize, commit, undo, redo, canUndo, canRedo, setSource, setFair, addEntry, hash, setMode, setDemand, setDefs,
 } from './state.js';
+import { initUpdates, renderUpdates } from './updates.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -743,6 +744,25 @@ function initKeys() {
   });
 }
 
+/* ------------------------------------------------------------------ views (calculator / updates) */
+function setView(view, push = true) {
+  const upd = view === 'updates';
+  document.body.dataset.view = upd ? 'updates' : 'calc';
+  for (const el of [$('.hero'), $('#calc'), $('#list'), $('#changes')]) if (el) el.hidden = upd;
+  $('#updates').hidden = !upd;
+  $$('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === (upd ? 'updates' : 'calc'))));
+  if (push) {
+    const u = new URL(location.href);
+    if (upd) u.searchParams.set('view', 'updates'); else u.searchParams.delete('view');
+    history.replaceState(null, '', u);
+  }
+  scrollTo(0, 0);
+}
+function initViews() {
+  $('#views').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+  if (new URLSearchParams(location.search).get('view') === 'updates') setView('updates', false);
+}
+
 /* ------------------------------------------------------------------ boot */
 function fail(msg) {
   $('#freshness').textContent = 'Values unavailable';
@@ -767,13 +787,15 @@ async function init() {
   $('#freshness').textContent = `Updated ${when} · ${m.total.toLocaleString('en-US')} items · ${m.both.toLocaleString('en-US')} on both sites`;
 
   initTrade(); initPicker(); initList(); renderMoves(); initKeys(); initSettings();
+  initViews();
+  initUpdates(imgTag);
   subscribe(what => {
     if (what === 'src') {
       srcSeg.select(b => b.dataset.src === S.src);
       renderTrade();
       if (P.open) { if (!P.edit) filterPicker(); updatePop(); }
     } else if (what === 'mode' || what === 'prefs') {
-      renderTrade(); filterTable(); renderMoves(); updateSettingsUI();
+      renderTrade(); filterTable(); renderMoves(); renderUpdates(); updateSettingsUI();
       if (P.open) { if (!P.edit) filterPicker(); updatePop(); }
     } else if (what === 'fair') renderVerdict();
     else renderTrade();
