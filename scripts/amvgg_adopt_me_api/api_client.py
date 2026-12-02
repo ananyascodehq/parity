@@ -8,10 +8,12 @@ strollers, pet wear, gifts, stickers, houses) and prints JSON to stdout.
 No auth or API keys required — data is publicly available via Next.js RSC pages.
 """
 
+import html
 import io
 import json
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
@@ -152,39 +154,45 @@ def fetch_category_slugs(session: requests.Session, category_key: str, item_type
     resp.raise_for_status()
 
     # Match href="/item_type/SLUG" — slugs may contain URL-encoded chars
-    pattern = rf'href="/{re.escape(item_type)}/([A-Za-z0-9_%]+)"'
+    # Slugs can hold hyphens, dots and HTML-escaped apostrophes (T-Rex, Ms._Muffet, S&#x27;mores_Raccoon).
+    pattern = rf'href="/{re.escape(item_type)}/([^"/?]+)"'
     seen: set[str] = set()
     slugs: list[str] = []
     for m in re.finditer(pattern, resp.text):
-        slug = m.group(1)
+        slug = html.unescape(m.group(1))
         if slug not in seen:
             seen.add(slug)
             slugs.append(slug)
     return slugs
 
 
+def fetch_rsc(session: requests.Session, url: str, data_key: str, attempts: int = 4) -> Optional[dict]:
+    """Fetch and parse one item page RSC payload, retrying transient failures (rate limits, 5xx, timeouts)."""
+    for n in range(1, attempts + 1):
+        try:
+            resp = session.get(url, headers=RSC_HEADERS, timeout=30)
+            if resp.status_code == 200:
+                data = parse_rsc_data(resp.text, data_key)
+                if data:
+                    return data
+            elif resp.status_code == 404:
+                break
+        except requests.RequestException:
+            pass
+        if n < attempts:
+            time.sleep(1.5 * n)
+    print(f"[amvgg] WARNING: could not load {url}", file=sys.stderr)
+    return None
+
+
 def fetch_pet_rsc(session: requests.Session, slug: str) -> Optional[dict]:
     """Fetch and parse an individual pet page RSC payload."""
-    url = f"{BASE_URL}/pet/{slug}"
-    try:
-        resp = session.get(url, headers=RSC_HEADERS, timeout=30)
-        if resp.status_code != 200:
-            return None
-        return parse_rsc_data(resp.text, "pet")
-    except requests.RequestException:
-        return None
+    return fetch_rsc(session, f"{BASE_URL}/pet/{slug}", "pet")
 
 
 def fetch_item_rsc(session: requests.Session, item_type: str, slug: str) -> Optional[dict]:
     """Fetch and parse an individual non-pet item page RSC payload."""
-    url = f"{BASE_URL}/{item_type}/{slug}"
-    try:
-        resp = session.get(url, headers=RSC_HEADERS, timeout=30)
-        if resp.status_code != 200:
-            return None
-        return parse_rsc_data(resp.text, "item")
-    except requests.RequestException:
-        return None
+    return fetch_rsc(session, f"{BASE_URL}/{item_type}/{slug}", "item")
 
 
 # ---------------------------------------------------------------------------

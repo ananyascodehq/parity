@@ -105,10 +105,15 @@ def load_file(path: str) -> dict:
 
 # --------------------------------------------------------------------------- normalising
 
+# Same item, spelled differently on the two sites (loose keys).
+ALIASES = {"theblackdog": "blackdog", "chihuaha": "chihuahua"}
+
+
 def loose_key(name: str) -> str:
     """Case, accent, punctuation and '&' insensitive key used for matching across sites."""
     n = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9]+", "", n.replace("&", "and"))
+    k = re.sub(r"[^a-z0-9]+", "", n.replace("&", "and"))
+    return ALIASES.get(k, k)
 
 
 def slug(name: str) -> str:
