@@ -1,9 +1,9 @@
 import {
-  DB, loadData, MAX_SLOTS, TIERS, TIER_SHORT, FLAGS, SRC, CATS, CAT_LABEL,
-  price, tierAvailable, flagAvailable, movement, round, fmt, pct, esc, loose, isRecent, demandLevel as demandOf, MODES, unitLabel, conv,
+  DB, loadData, MAX_SLOTS, TIERS, FLAGS, SRC, CATS, CAT_LABEL,
+  price, tierAvailable, flagAvailable, movement, round, fmt, esc, demandLevel as demandOf, MODES, unitLabel, variantName, imgTag, thumb, parseSearch, matches,
 } from './data.js';
 import {
-  S, subscribe, restore, sanitize, commit, undo, redo, canUndo, canRedo, setSource, setFair, addEntry, hash, setMode, setDemand, setDefs,
+  S, sites, subscribe, restore, sanitize, commit, undo, redo, canUndo, canRedo, setSource, setFair, hash, setMode, setDemand, setDefs,
 } from './state.js';
 import { initUpdates, renderUpdates } from './updates.js';
 import { initForecast, openForecast } from './forecast.js';
@@ -15,14 +15,8 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const other = side => (side === 'you' ? 'them' : 'you');
 const sideWord = side => (side === 'you' ? 'you' : 'them');
 const PLUS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-let lenis = null;
 
 /* ------------------------------------------------------------------ small helpers */
-const initial = it => (it.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase();
-const ph = it => `<span class="ph" aria-hidden="true">${esc(initial(it))}</span>`;
-const imgTag = it => (it.img && it.img[0]
-  ? `<img src="${esc(it.img[0])}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-ph="${esc(initial(it))}">`
-  : ph(it));
 // a broken image becomes the lettered placeholder
 document.addEventListener('error', e => {
   const t = e.target;
@@ -63,67 +57,28 @@ function toast(msg, action) {
   timer = setTimeout(kill, action ? 5200 : 2600);
 }
 
-function countTo(el, to) {
-  el.dataset.v = String(to);
-  el.textContent = fmt(to);
-}
-
-function morphHeight(el, mutate) {
-  const h0 = el.offsetHeight;
-  mutate();
-  const h1 = el.offsetHeight;
-  if (reduce || !h0 || h0 === h1) return;
-  el.style.height = h0 + 'px';
-  el.getBoundingClientRect();
-  el.style.transition = 'height .22s cubic-bezier(.23,1,.32,1)';
-  el.style.height = h1 + 'px';
-  clearTimeout(el._mh);
-  el._mh = setTimeout(() => { el.style.height = ''; el.style.transition = ''; }, 260);
-}
-
-/* ------------------------------------------------------------------ theme, scroll, reveal */
+/* ------------------------------------------------------------------ theme, scroll */
 function initTheme() {
-  $('#themeBtn').addEventListener('click', () => {
-    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('parity:theme', next); } catch (e) { /* ignore */ }
-    $('meta[name="theme-color"]').content = next === 'dark' ? '#0E0E0D' : '#FAF9F5';
+  const t = $('#themeToggle'), root = document.documentElement;
+  t.checked = root.dataset.theme === 'dark';
+  t.addEventListener('change', () => {
+    root.dataset.theme = t.checked ? 'dark' : 'light';
+    try { localStorage.setItem('parity:theme', root.dataset.theme); } catch (e) { /* ignore */ }
+    $('meta[name="theme-color"]').content = t.checked ? '#10151A' : '#F5FAFF';
   });
 }
 
 function initScroll() {
-  const nav = $('#nav'), root = document.documentElement;
-  const onScroll = y => { nav.classList.toggle('scrolled', y > 8); };
-  if (window.Lenis && !reduce) {
-    lenis = new window.Lenis({ lerp: 0.085, wheelMultiplier: 0.95 });
-    lenis.on('scroll', e => onScroll(e.scroll));
-    const raf = t => { lenis.raf(t); requestAnimationFrame(raf); };
-    requestAnimationFrame(raf);
-  } else {
-    addEventListener('scroll', () => onScroll(scrollY), { passive: true });
-  }
+  const onScroll = () => $('#nav').classList.toggle('scrolled', scrollY > 8);
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+  // the address bar's #... holds the trade, so in-page links must not replace it
   document.addEventListener('click', e => {
     const a = e.target.closest('a[href^="#"]');
     if (!a) return;
-    const id = a.getAttribute('href');
-    const target = id === '#top' ? null : $(id);
-    if (id !== '#top' && !target) return;
     e.preventDefault();
-    const navH = nav.offsetHeight + 12;
-    if (lenis) lenis.scrollTo(target || 0, { offset: -navH, duration: 1.2 });
-    else if (target) target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
-    else scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+    if (a.matches('.skip')) { $('#top').tabIndex = -1; $('#top').focus(); } else scrollTo(0, 0);
   });
-  onScroll(scrollY);
-}
-
-function initReveal() {
-  const els = $$('.reveal');
-  if (reduce || !('IntersectionObserver' in window)) { els.forEach(e => e.classList.add('in')); return; }
-  const io = new IntersectionObserver(es => es.forEach(en => {
-    if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
-  }), { rootMargin: '0px 0px -6% 0px', threshold: 0.04 });
-  els.forEach(e => io.observe(e));
 }
 
 /* ------------------------------------------------------------------ segmented control */
@@ -152,170 +107,103 @@ function seg(root, onChange) {
   return { select(fn) { const b = btns.find(fn); if (b) { mark(b); place(); } }, place };
 }
 
-/* ------------------------------------------------------------------ trade: slots, totals, verdict */
-const pops = { you: -1, them: -1, all: false };
-let srcSeg, listTierSeg, modeSeg;
+/* ------------------------------------------------------------------ trade: slots, totals, result */
+let srcSeg, modeSeg, fairSeg;
+const phone = matchMedia('(max-width: 600px)');
+const valueOf = (e, k) => price(DB.byId.get(e.id), k, e.t, e.f);
+const total = (side, k) => round(S[side].reduce((n, e) => n + (valueOf(e, k) ?? 0), 0));
+const unitHTML = k => (unitLabel(k) ? `<small class="u">${unitLabel(k)}</small>` : '');
+/** The chosen site's value, or in Compare both, each with its site's dot */
+const perSite = fn => (S.src === 'c' ? sites().map(k => `<span class="per"><i class="seg-dot ${k}" role="img" aria-label="${SRC[k].name}"></i>${fn(k)}</span>`).join('') : fn(S.src));
 
-const total = (entries, src) => {
-  let sum = 0, miss = 0;
-  for (const e of entries) {
-    const p = price(DB.byId.get(e.id), src, e.t, e.f);
-    if (p == null) miss++; else sum += p;
-  }
-  return { sum: round(sum), miss };
-};
-
-function valHTML(it, e) {
-  if (S.src === 'c') {
-    const line = k => {
-      const p = price(it, k, e.t, e.f), m = movement(it, k, e.t, e.f);
-      return p == null ? `<b class="${k} none">n/a</b>` : `<b class="${k}">${fmt(p)}${m ? arrow(m) : ''}</b>`;
-    };
-    return `<span class="s-vals">${line('a')}${line('e')}</span>`;
-  }
-  const p = price(it, S.src, e.t, e.f), m = movement(it, S.src, e.t, e.f);
-  return `<span class="s-val${p == null ? ' none' : ''}">${p == null ? 'Not listed' : fmt(p)}${m ? arrow(m) : ''}</span>`;
+function slotHTML(side, e, i, fresh) {
+  const it = DB.byId.get(e.id), none = S.src === 'c' ? 'none' : 'No value';
+  const tags = [(e.f & 1) && 'f', (e.f & 2) && 'r', e.t === 1 && 'n', e.t === 2 && 'm'].filter(Boolean).map(k => `<b class="${k}">${k.toUpperCase()}</b>`).join('');
+  const label = `${it.name}${e.t ? ', ' + TIERS[e.t] : ''}${e.f ? ', ' + FLAGS[e.f] : ''}. Change or remove`;
+  return `<button class="slot item ${it.hue} t${e.t}${fresh ? ' hop' : ''}" type="button" data-edit="${side}:${i}" title="${esc(it.name)}" aria-label="${esc(label)}">`
+    + `${it.img && it.img[0] ? imgTag(it) : `<span class="noimg">${esc(it.name)}</span>`}<span class="tags">${tags}</span><em>${perSite(k => { const p = valueOf(e, k); return p == null ? none : fmt(p); })}</em></button>`;
 }
 
-function slotHTML(side, e, i) {
-  const it = DB.byId.get(e.id);
-  const tags = [(e.f & 1) && ['f', 'F'], (e.f & 2) && ['r', 'R'], e.t === 1 && ['n', 'N'], e.t === 2 && ['m', 'M']].filter(Boolean).map(([k, l]) => `<span class="tag ${k}">${l}</span>`).join('');
-  const animate = pops.all || pops[side] === i;
-  const style = pops.all ? ` style="animation-delay:${Math.min(i, 6) * 25}ms"` : '';
-  const label = `${it.name}${e.t ? ', ' + TIERS[e.t] : ''}${e.f ? ', ' + FLAGS[e.f] : ''}. Edit`;
-  return `<button class="slot filled${animate ? '' : ' still'}" type="button" data-edit="${side}:${i}"${style} aria-label="${esc(label)}">`
-    + (tags ? `<span class="s-tags">${tags}</span>` : '')
-    + `<span class="s-img">${imgTag(it)}</span><span class="s-name">${esc(it.name)}</span><span class="s-foot">${valHTML(it, e)}${starsHTML(it, e.t, e.f)}</span></button>`;
-}
-
+const had = {}; // items per side at the last draw, so only new ones hop in
 function renderSide(side) {
-  const entries = S[side], n = entries.length;
-  const slots = $('#slots' + cap(side));
-  const count = n >= MAX_SLOTS ? MAX_SLOTS : Math.min(MAX_SLOTS, Math.max(9, Math.ceil((n + 1) / 3) * 3));
+  const entries = S[side], n = entries.length, cols = phone.matches ? 2 : 3;
+  const count = Math.min(MAX_SLOTS, Math.max(cols * 3, Math.ceil((n + 1) / cols) * cols));
   let html = '';
   for (let i = 0; i < count; i++) {
-    if (i < n) html += slotHTML(side, entries[i], i);
-    else if (i === n) html += `<button class="slot empty add" type="button" data-add="${side}" aria-label="Add an item to ${side === 'you' ? 'your' : 'their'} side"><span class="plus">${PLUS}</span></button>`;
-    else html += '<span class="slot empty" aria-hidden="true"></span>';
+    if (i < n) html += slotHTML(side, entries[i], i, had[side] != null && i >= had[side]);
+    else if (i === n) html += `<button class="slot add" type="button" data-add="${side}" aria-label="Add an item to ${side === 'you' ? 'your' : 'their'} side">${PLUS}</button>`;
+    else html += '<span class="slot" aria-hidden="true"></span>';
   }
-  morphHeight(slots.parentElement, () => { slots.innerHTML = html; });
-  const c = $('#count' + cap(side));
-  c.textContent = `${n}/${MAX_SLOTS}`;
-  c.classList.toggle('full', n >= MAX_SLOTS);
-  pops[side] = -1;
+  had[side] = n;
+  $('#slots' + cap(side)).innerHTML = html;
+  $('#total' + cap(side)).innerHTML = n ? perSite(k => fmt(total(side, k)) + unitHTML(k)) : '';
 }
 
-function renderTotals() {
-  for (const side of ['you', 'them']) {
-    const el = $('#total' + cap(side));
-    el.dataset.mode = S.src;
-    for (const k of ['a', 'e']) { countTo($(`.tv.${k} em`, el), total(S[side], k).sum); $(`.tv.${k} .u`, el).textContent = unitLabel(k); }
-    const note = $('#note' + cap(side));
-    const parts = [];
-    for (const k of (S.src === 'c' ? ['a', 'e'] : [S.src])) {
-      const { miss } = total(S[side], k);
-      if (miss) parts.push(`<b>${miss}</b> not listed on ${SRC[k].name}`);
-    }
-    note.innerHTML = parts.length ? parts.join(' &middot; ') + ' (counted as 0)' : '';
+/** state is win, fair, loss or '' (no verdict yet); an item without a value never counts as 0 */
+function judge(k) {
+  const missing = [...S.you, ...S.them].find(e => valueOf(e, k) == null), name = missing && DB.byId.get(missing.id).name;
+  if (missing) return { state: '', word: `${name} has no value on ${SRC[k].name}`, missing: name };
+  if (!S.you.length || !S.them.length) return { state: '', word: S.you.length ? 'Now add their side' : S.them.length ? 'Now add your side' : 'What are you trading?' };
+  const give = total('you', k), get = total('them', k), diff = round(get - give), unit = unitLabel(k);
+  const gap = fmt(Math.abs(diff)) + (unit ? ' ' + unit : '');
+  if (Math.abs(diff) <= S.fair * Math.max(give, get)) return { state: 'fair', word: 'Fair', text: diff ? `Only ${gap} apart` : 'Exactly even' };
+  return diff > 0 ? { state: 'win', word: 'Win', text: `You're up ${gap}` } : { state: 'loss', word: 'Lose', text: `You're down ${gap}` };
+}
+/* a short burst behind a new win; it never covers the numbers or blocks a tap */
+function confetti() {
+  if (reduce) return;
+  const box = $('#confetti'), colors = ['#FFC93C', '#FF8A5B', '#8FD0FF', '#FF9CC2', '#B6F23A'];
+  for (let i = 0; i < 36; i++) {
+    const s = document.createElement('i'), a = Math.random() * Math.PI * 2, d = 90 + Math.random() * 260;
+    s.style.background = colors[i % 5];
+    box.append(s);
+    s.animate([{ transform: 'translate(0, 0) scale(.4)' }, { transform: `translate(${Math.cos(a) * d}px, ${Math.sin(a) * d * .35 - 20}px) rotate(${a * 180}deg)`, opacity: 1, offset: .6 },
+      { transform: `translate(${Math.cos(a) * d * 1.1}px, ${Math.sin(a) * d * .35 + 60}px) rotate(${a * 320}deg)`, opacity: 0 }],
+    { duration: 900 + Math.random() * 500, easing: 'cubic-bezier(.16, 1, .3, 1)' }).onfinish = () => s.remove();
   }
-  const un = DB.meta.units;
-  const modeNote = S.mode === 'f' ? ' In Frost Dragons (FD).' : S.mode === 'r' ? ` In ride potions (RP)${S.src === 'e' ? ', which Elvebredd does not have, so its values stay raw' : ''}.` : '';
-  $('#stageSub').textContent = (S.src === 'c'
-    ? (S.mode === 'f' ? 'Showing both sites, each in Frost Dragons, so the numbers line up.' : 'Showing both sites. Each uses its own scale, so verdicts are judged per site.')
-    : `Add up to ${MAX_SLOTS} items per side. Using ${SRC[S.src].name} values.`) + (S.src === 'c' && S.mode === 'f' ? '' : modeNote);
 }
-
-const LABEL = { win: 'Win', fair: 'Fair', loss: 'Loss' };
-function judge(src) {
-  const give = total(S.you, src).sum, get = total(S.them, src).sum;
-  if (!S.you.length || !S.them.length) return { state: 'empty', give, get };
-  if (give === 0 && get === 0) return { state: 'none', give, get };
-  const diff = get - give, base = Math.max(give, get), r = base ? diff / base : 0;
-  const state = Math.abs(r) <= S.fair ? 'fair' : diff > 0 ? 'win' : 'loss';
-  return { state, give, get, diff, r };
-}
-function emptyHint() {
-  if (!S.you.length && !S.them.length) return 'Add what you give and what you get';
-  return !S.you.length ? 'Add what you give' : 'Add what you get';
-}
-const lastState = new Map();
-function cellHTML(key, j, k) {
-  const changed = lastState.get(key) !== j.state;
-  lastState.set(key, j.state);
-  const src = k ? `<span class="v-src"><i class="seg-dot ${k}"></i>${SRC[k].name}</span>` : '';
-  let body;
-  if (j.state === 'empty') body = `<span class="v-hint">${emptyHint()}</span>`;
-  else if (j.state === 'none') body = `<span class="v-hint">No value listed${k ? '' : ' on ' + SRC[S.src].name} for these items</span>`;
-  else {
-    const amt = fmt(Math.abs(j.diff));
-    const word = `<span class="v-word${changed ? ' swapin' : ''}">${LABEL[j.state]}</span>`;
-    let text;
-    if (j.state === 'fair') text = j.diff === 0 ? 'Exactly even' : `Gap <b>${amt}</b>`;
-    else if (k) text = `<b>${j.state === 'win' ? '+' : '\u2212'}${amt}</b>`;
-    else text = `You ${j.state === 'win' ? 'gain' : 'lose'} <b>${amt}</b> <span class="v-pct">${j.r > 0 ? '+' : '\u2212'}${pct(j.r)}</span>`;
-    body = `${word}<span class="v-text">${text}</span>`;
-  }
-  return `<div class="vcell state-${j.state}">${src}<div class="v-line">${body}</div></div>`;
-}
-
-function renderVerdict() {
-  const root = $('#verdict');
-  const fairBtn = `<button class="fair-btn" type="button" data-fair title="How close counts as fair. Click to change.">Fair \u00B1${Math.round(S.fair * 100)}%</button>`;
+let lastState = null;
+function renderResult() {
+  const ready = S.you.length && S.them.length, cmp = S.src === 'c' && ready, js = sites().map(judge);
+  let j = js[0];
   if (S.src === 'c') {
-    const ja = judge('a'), je = judge('e');
-    const ok = x => ['win', 'fair', 'loss'].includes(x.state);
-    const differ = ok(ja) && ok(je) && ja.state !== je.state;
-    root.className = 'verdict cmp';
-    root.innerHTML = `<div class="vrow"><div class="vcells">${cellHTML('ca', ja, 'a')}${cellHTML('ce', je, 'e')}</div>${fairBtn}</div>`
-      + (differ ? '<p class="v-flag">The sites disagree on this trade. Each is judged on its own scale.</p>' : '');
-  } else {
-    root.className = 'verdict';
-    root.innerHTML = `<div class="vrow"><div class="vcells">${cellHTML('s', judge(S.src))}</div>${fairBtn}</div>`;
+    const [a, e] = js, known = js.findIndex(x => x.state);
+    const word = { win: 'Both sites say win', fair: 'Both sites say fair', loss: 'Both sites say lose' };
+    if (!ready) j = { state: '', word: S.you.length ? 'Now add their side' : S.them.length ? 'Now add your side' : 'What are you trading?' };
+    else if (a.state && e.state) j = a.state === e.state ? { state: a.state, word: word[a.state] } : { state: '', word: 'The sites disagree' };
+    else j = { state: '', word: known < 0 ? 'Some items have no value' : `Only ${SRC[sites()[known]].name} has every value` };
   }
+  if (j.state === 'win' && lastState != null && lastState !== 'win') confetti();
+  lastState = j.state;
+  $('#stage').className = `stage ${S.you.length || S.them.length ? j.state : 'blank'}${cmp ? ' cmp' : ''}`;
+  $('#word').textContent = j.word;
+  $('#diff').textContent = j.text || '';
+  $('#vs').hidden = !cmp;
+  $('#vs').innerHTML = cmp ? js.map((x, i) => `<div class="${x.state || 'unknown'}"><small>${SRC[sites()[i]].name}</small><b>${x.state ? x.word : 'No value'}</b><span>${x.state ? x.text : `for ${esc(x.missing)}`}</span></div>`).join('') : '';
 }
 
 function refreshTools() {
+  const empty = !(S.you.length || S.them.length);
   $('#undoBtn').disabled = !canUndo();
   $('#redoBtn').disabled = !canRedo();
-  $('#clearBtn').disabled = !(S.you.length || S.them.length);
+  $('#clearBtn').disabled = $('#swapBtn').disabled = $('#shareBtn').disabled = empty;
+  $('#exampleBtn').hidden = !empty;
 }
 
-function renderTrade() {
-  renderSide('you'); renderSide('them'); pops.all = false;
-  renderTotals(); renderVerdict(); refreshTools();
-}
-
-function addWithPop(side, entry) {
-  pops[side] = S[side].length;
-  const ok = addEntry(side, entry);
-  if (!ok) { pops[side] = -1; toast(`${cap(sideWord(side))} side is full (${MAX_SLOTS}/${MAX_SLOTS})`); }
-  return ok;
-}
+function renderTrade() { document.body.dataset.src = S.src; renderSide('you'); renderSide('them'); renderResult(); refreshTools(); }
 
 function initTrade() {
-  const stage = $('#stage');
-  for (const side of ['you', 'them']) {
-    $('#total' + cap(side)).innerHTML = '<span class="tv a"><i class="seg-dot a"></i><em>0</em><small class="u"></small></span><span class="tv e"><i class="seg-dot e"></i><em>0</em><small class="u"></small></span>';
-  }
-  stage.addEventListener('click', e => {
+  $('#stage').addEventListener('click', e => {
     const add = e.target.closest('[data-add]');
     if (add) return openPicker(add.dataset.add);
     const ed = e.target.closest('[data-edit]');
-    if (ed) { const [side, i] = ed.dataset.edit.split(':'); return openPicker(side, +i); }
-    if (e.target.closest('[data-fair]')) {
-      const steps = [0.02, 0.05, 0.1], i = steps.findIndex(x => Math.abs(x - S.fair) < 1e-9);
-      setFair(steps[(i + 1) % steps.length]);
-    }
+    if (ed) { const [side, i] = ed.dataset.edit.split(':'); openPicker(side, +i); }
   });
-  $('#swapBtn').addEventListener('click', e => {
-    if (!S.you.length && !S.them.length) return;
-    e.currentTarget.classList.toggle('spin');
-    commit(() => { const t = S.you; S.you = S.them; S.them = t; });
-  });
+  phone.addEventListener('change', renderTrade);
+  $('#swapBtn').addEventListener('click', () => commit(() => { const t = S.you; S.you = S.them; S.them = t; }));
   $('#undoBtn').addEventListener('click', () => undo());
   $('#redoBtn').addEventListener('click', () => redo());
   $('#clearBtn').addEventListener('click', () => {
-    if (!S.you.length && !S.them.length) return;
     commit(() => { S.you = []; S.them = []; });
     toast('Trade cleared', { label: 'Undo', fn: () => undo() });
   });
@@ -324,8 +212,6 @@ function initTrade() {
     const you = [mk('shadow-dragon', 0, 3), mk('owl', 1, 0), mk('crow', 0, 1)];
     const them = [mk('frost-dragon', 0, 3), mk('bat-dragon', 0, 3), mk('giraffe', 0, 0)];
     commit(() => { S.you = you.filter(e => DB.byId.has(e.id)); S.them = them.filter(e => DB.byId.has(e.id)); });
-    pops.all = true; renderTrade();
-    toast('Example trade loaded');
   });
   $('#shareBtn').addEventListener('click', async () => {
     const url = location.origin + location.pathname + hash();
@@ -339,24 +225,28 @@ function initTrade() {
 }
 
 /* ------------------------------------------------------------------ picker */
-const P = { open: false, side: 'you', edit: null, cat: 'pet', q: '', both: false, keep: false, list: [], shown: 0, sel: null, tier: 0, flag: 0, qty: 1, popOpen: false, popLast: null, last: null, lastSide: 'you' };
+const P = { open: false, side: 'you', edit: null, cat: 'pet', q: '', keep: false, list: [], shown: 0, sel: null, tier: 0, flag: 0, qty: 1, info: false, v: null, popOpen: false, popLast: null, last: null, lastSide: 'you' };
 try { P.keep = localStorage.getItem('parity:keep') === '1'; } catch (e) { /* ignore */ }
 const CHUNK = 72;
-const isMobile = () => matchMedia('(max-width: 900px)').matches;
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
 
-function tileValue(it, k) { const p = price(it, k, defTier(), defFlag()); return p == null ? `<span class="${k} none">n/a</span>` : `<span class="${k}">${fmt(p)}</span>`; }
-function tileHTML(it, i) {
-  const missing = S.src === 'c' ? (!it.a || !it.e ? (!it.a ? 'amvgg' : 'Elvebredd') : '') : (!it[S.src] ? SRC[S.src].name : '');
-  const vals = S.src === 'c' ? tileValue(it, 'a') + tileValue(it, 'e') : tileValue(it, S.src);
-  return `<button class="tile" type="button" role="option" aria-selected="${!!(P.sel && P.sel.id === it.id)}" data-id="${esc(it.id)}">`
-    + (missing ? `<span class="t-flag">Not on ${esc(missing)}</span>` : '')
-    + `<span class="t-img">${imgTag(it)}</span><span class="t-name">${esc(it.name)}</span><span class="t-foot"><span class="t-val">${vals}</span>${starsHTML(it, defTier(), defFlag())}</span></button>`;
+const X = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const MINUS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>';
+
+const defPrice = (it, k) => (P.v ? price(it, k, P.v.t, P.v.f) : price(it, k, defTier(), defFlag()) ?? price(it, k, 0, defFlag()));
+function tileHTML(it) {
+  return `<button class="tile ${it.hue}${P.v ? ' t' + P.v.t : ''}" type="button" role="option" aria-selected="${!!(P.sel && P.sel.id === it.id)}" data-id="${esc(it.id)}">${imgTag(it)}<small>${esc(it.name)}${P.v ? ' \u00B7 ' + variantName(P.v.t, P.v.f) : ''}</small><em>${perSite(k => { const p = defPrice(it, k); return p == null ? 'none' : fmt(p); })}</em></button>`;
 }
-
-function sortValue(it) {
-  const k = S.src === 'e' ? 'e' : 'a';
-  const v = price(it, k, defTier(), defFlag());
-  return v == null ? -1 : v;
+const listedOn = (it, k, v) => (v ? it.variants && price(it, k, v.t, v.f) != null : [0, 1, 2].some(t => price(it, k, t, 3) != null));
+function emptyHTML(toks, v) {
+  const o = S.src === 'a' ? 'e' : 'a', n = toks.length && S.src !== 'c' ? DB.items.filter(it => listedOn(it, o, v) && matches(it, toks)).length : 0;
+  return n ? `<p>Not on ${SRC[S.src].name}, but ${SRC[o].name} has ${n === 1 ? 'a match' : n + ' matches'}.</p><button class="more" type="button" data-try="${o}">Switch to ${SRC[o].name}</button>`
+    : '<p>Nothing found. Try fewer letters or another category.</p>';
+}
+/* by the first site shown, then the second */
+function byVal(x, y) {
+  for (const k of sites()) { const d = (defPrice(y, k) ?? -1) - (defPrice(x, k) ?? -1); if (d) return d; }
+  return x.name.localeCompare(y.name);
 }
 
 function buildChips(root, current, counts, onPick) {
@@ -366,23 +256,26 @@ function buildChips(root, current, counts, onPick) {
 }
 function setPressed(root, cat) { $$('.chip', root).forEach(c => c.setAttribute('aria-pressed', String(c.dataset.cat === cat))); }
 
+/* a search looks through every category; only items with a value on the chosen site are offered */
 function filterPicker() {
-  const toks = P.q.trim().toLowerCase().split(/\s+/).map(loose).filter(Boolean);
-  let arr = DB.items.filter(it => (P.cat === 'all' || it.cat === P.cat) && (!P.both || (it.a && it.e)) && toks.every(t => it.k.includes(t)));
-  const byVal = (x, y) => (sortValue(y) - sortValue(x)) || x.name.localeCompare(y.name);
-  arr.sort(toks.length ? (x, y) => ((y.k.startsWith(toks[0]) ? 1 : 0) - (x.k.startsWith(toks[0]) ? 1 : 0)) || byVal(x, y) : byVal);
+  const { toks, v } = parseSearch(P.q), q = toks.join('');
+  P.v = v;
+  const arr = DB.items.filter(it => sites().some(k => listedOn(it, k, v)) && (toks.length ? matches(it, toks) : P.cat === 'all' || it.cat === P.cat));
+  const rank = it => (it.k === q ? 3 : it.k.startsWith(q) ? 2 : it.k.startsWith(toks[0]) ? 1 : 0);
+  arr.sort(toks.length ? (x, y) => rank(y) - rank(x) || byVal(x, y) : byVal);
+  setPressed($('#pickCats'), toks.length ? '' : P.cat);
   P.list = arr; P.shown = 0;
   const grid = $('#pickGrid');
   grid.innerHTML = '';
   $('#gridScroll').scrollTop = 0;
   renderMorePicker();
-  $('#pickCount').textContent = `${arr.length.toLocaleString('en-US')} item${arr.length === 1 ? '' : 's'}`;
   $('#pickEmpty').hidden = arr.length > 0;
+  if (!arr.length) $('#pickEmpty').innerHTML = emptyHTML(toks, v);
 }
 function renderMorePicker() {
   if (P.shown >= P.list.length) return;
   const slice = P.list.slice(P.shown, P.shown + CHUNK);
-  $('#pickGrid').insertAdjacentHTML('beforeend', slice.map((it, i) => tileHTML(it, P.shown + i)).join(''));
+  $('#pickGrid').insertAdjacentHTML('beforeend', slice.map(tileHTML).join(''));
   P.shown += slice.length;
   requestAnimationFrame(fillPicker);
 }
@@ -392,7 +285,7 @@ function fillPicker() {
   if (s.getBoundingClientRect().top < sc.getBoundingClientRect().bottom + 500) renderMorePicker();
 }
 
-function openPicker(side, editIdx = null, preselect = null, viaKey = false) {
+function openPicker(side, editIdx = null, info = null, viaKey = false) {
   P.side = side; P.lastSide = side;
   P.edit = editIdx == null ? null : { side, i: editIdx };
   P.last = document.activeElement;
@@ -401,39 +294,38 @@ function openPicker(side, editIdx = null, preselect = null, viaKey = false) {
   if (P.edit) {
     const e = S[side][editIdx];
     P.sel = DB.byId.get(e.id); P.tier = e.t; P.flag = e.f; P.cat = P.sel.cat;
-  } else if (preselect) {
-    P.sel = preselect; P.cat = preselect.cat; applyDefs();
+  } else if (info) {
+    P.sel = info.it; P.tier = info.t; P.flag = info.f;
   }
+  P.info = !!info;
   const counts = {};
   for (const it of DB.items) counts[it.cat] = (counts[it.cat] || 0) + 1;
-  buildChips($('#pickCats'), P.cat, counts, c => { P.cat = c; setPressed($('#pickCats'), c); filterPicker(); });
-  $('#pickBoth').checked = P.both; $('#pickKeep').checked = P.keep;
-  setTitle();
+  buildChips($('#pickCats'), P.cat, counts, c => { P.cat = c; P.q = ''; $('#pickQ').value = ''; filterPicker(); });
+  $('#sheet').setAttribute('aria-label', `Add to ${sideWord(side)}`);
   const modal = $('#picker');
   modal.classList.toggle('instant', viaKey);
-  modal.classList.toggle('edit', !!P.edit);
+  modal.classList.toggle('edit', !!P.edit || P.info);
   modal.hidden = false; P.open = true;
-  if (lenis) lenis.stop(); else document.body.style.overflow = 'hidden';
-  if (!P.edit) filterPicker();
+  document.body.style.overflow = 'hidden';
+  if (!P.edit && !P.info) filterPicker();
   if (P.sel) showPop(P.sel);
-  else if (!isMobile()) setTimeout(() => $('#pickQ').focus({ preventScroll: true }), 60);
-}
-function setTitle() {
-  $('#pickerTitle').innerHTML = `Add to <span>${sideWord(P.side)}</span>`;
+  else if (!isTouch()) setTimeout(() => $('#pickQ').focus({ preventScroll: true }), 60);
 }
 function closePicker() {
   if (!P.open) return;
   P.open = false; P.popOpen = false;
   $('#pop').hidden = true;
   $('#picker').hidden = true;
-  if (lenis) lenis.start(); else document.body.style.overflow = '';
+  document.body.style.overflow = '';
   if (P.last && document.contains(P.last) && P.last.focus) P.last.focus({ preventScroll: true });
 }
 
+const openItem = (it, t = defTier(), f = defFlag()) => openPicker(P.lastSide, null, { it, t, f });
+
 /* ---- the popup ---- */
-const TG = [['f', 'F', 'Fly'], ['r', 'R', 'Ride'], ['n', 'N', 'Neon'], ['m', 'M', 'Mega']];
+const TG = [['f', 'Fly'], ['r', 'Ride'], ['n', 'Neon'], ['m', 'Mega']];
 const remaining = () => MAX_SLOTS - S[P.side].length;
-function applyDefs() { P.qty = 1; P.tier = defTier(); P.flag = defFlag(); }
+function applyDefs() { P.qty = 1; P.tier = P.v ? P.v.t : defTier(); P.flag = P.v ? P.v.f : defFlag(); }
 
 function tgState(it, k) {
   if (k === 'f') return { on: !!(P.flag & 1), off: !(flagAvailable(it, P.tier, 1) || flagAvailable(it, P.tier, 3)) };
@@ -456,26 +348,28 @@ function togglePop(k) {
   updatePop();
 }
 
-function popValsHTML(it) {
-  const q = P.edit ? 1 : P.qty;
-  return (S.src === 'c' ? ['a', 'e'] : [S.src]).map(k => {
-    const p = price(it, k, P.tier, P.flag), m = movement(it, k, P.tier, P.flag);
-    if (p == null) return `<span class="pv none"><i class="seg-dot ${k}"></i>Not on ${SRC[k].name}</span>`;
-    const total = q > 1 ? `<small>\u00D7 ${q} = ${fmt(round(p * q))}</small>` : '';
-    return `<span class="pv"><i class="seg-dot ${k}"></i><b>${fmt(p)}</b>${unitLabel(k) ? `<small class="u">${unitLabel(k)}</small>` : ''}${m ? arrow(m) : ''}${total}</span>`;
-  }).join('');
-}
 function updatePop() {
   const it = P.sel;
   if (!it || !P.popOpen) return;
-  $('#popVals').innerHTML = popValsHTML(it);
-  const dn = demandOf(it, P.tier, P.flag);
-  $('#popDemand').innerHTML = !S.demand ? '' : dn ? `Demand ${starsHTML(it, P.tier, P.flag)} <span>${DEMAND_WORD[dn]}</span>` : '<span>No demand rating for this item</span>';
+  const val = k => {
+    const p = price(it, k, P.tier, P.flag), m = movement(it, k, P.tier, P.flag);
+    return p == null ? `<span class="none">Not on ${SRC[k].name}</span>` : fmt(p) + unitHTML(k) + (m ? arrow(m) : '');
+  };
+  $('#popVals').innerHTML = perSite(val);
+  $('#popImg').className = `pop-pic ${it.hue} t${P.tier}`;
+  const dn = S.demand && demandOf(it, P.tier, P.flag);
+  $('#popDemand').innerHTML = dn ? `${starsHTML(it, P.tier, P.flag)}${DEMAND_WORD[dn]} demand` : '';
   for (const [k] of TG) {
     const b = $(`[data-tg="${k}"]`, $('#popCard'));
     if (!b) continue;
     const st = tgState(it, k);
     b.setAttribute('aria-pressed', String(st.on)); b.disabled = st.off;
+  }
+  const o = S.src === 'a' ? 'e' : 'a', op = price(it, o, P.tier, P.flag);
+  $('#popOther').textContent = S.src === 'c' ? '' : op == null ? `Not on ${SRC[o].name}` : `${fmt(op)}${unitLabel(o) ? ' ' + unitLabel(o) : ''} on ${SRC[o].name}`;
+  if ($('#popQty')) {
+    $('#popQty').textContent = P.qty;
+    $('[data-q="-1"]').disabled = P.qty <= 1; $('[data-q="1"]').disabled = P.qty >= remaining();
   }
 }
 
@@ -484,29 +378,27 @@ function showPop(it) {
   if (!tierAvailable(it, P.tier)) P.tier = 0;
   fixFlag(it);
   P.popLast = document.activeElement;
-  const edit = !!P.edit, room = Math.max(remaining(), 0);
-  const meta = `${it.rar ? `<i class="rar r-${esc(it.rar)}"></i>${esc(it.rar)} \u00B7 ` : ''}${esc(CAT_LABEL[it.cat] || 'Item')}${!it.a || !it.e ? ` \u00B7 only on ${it.a ? 'amvgg' : 'Elvebredd'}` : ''}`;
-  const qty = edit ? '' : `<label class="qty"><span class="sr">Quantity</span><select id="popQty" aria-label="Quantity">${Array.from({ length: Math.max(room, 1) }, (_, i) => `<option value="${i + 1}"${i + 1 === P.qty ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></label>`;
-  const extras = edit ? `<div class="pop-extra"><button type="button" data-act="dup">Duplicate</button><button type="button" data-act="move">Move to ${sideWord(other(P.edit.side))}</button><button type="button" class="danger" data-act="remove">Remove</button></div>` : '';
-  const hint = it.variants ? '<p class="pop-hint">Shortcuts: F, R, N, M. Enter to confirm.</p>' : '';
+  const edit = !!P.edit;
+  const meta = `${it.rar ? `${esc(it.rar)} \u00B7 ` : ''}${esc(CAT_LABEL[it.cat] || 'Item')}`;
+  const qty = `<div class="qty" role="group" aria-label="How many"><button type="button" data-q="-1" aria-label="One less">${MINUS}</button><output id="popQty"></output><button type="button" data-q="1" aria-label="One more">${PLUS}</button></div>`;
   $('#popCard').innerHTML = `
-    <button class="pop-x" type="button" data-pop-close aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <div class="pop-img">${imgTag(it)}</div>
-    <h3 class="pop-name" id="popName">${esc(it.name)}</h3>
-    <p class="pop-meta">${meta}</p>
-    <div class="pop-vals" id="popVals" aria-live="polite"></div>
-    <p class="pop-demand" id="popDemand"></p>
-    ${it.variants ? `<div class="tgs" role="group" aria-label="Variant">${TG.map(([k, l, w]) => `<button class="tg" type="button" data-tg="${k}" aria-pressed="false" aria-label="${w}"><b>${l}</b><span>${w}</span></button>`).join('')}</div>` : ''}
-    <div class="pop-act">${qty}<button class="btn primary" type="button" data-act="${edit ? 'save' : 'add'}">${edit ? 'Save' : `Add to ${sideWord(P.side)}`}</button></div>
-    ${extras}${edit ? '' : hint}`;
+    <div class="pop-pic" id="popImg">${imgTag(it)}</div>
+    <div class="who"><h3 class="pop-name" id="popName">${esc(it.name)}</h3><div class="pop-vals" id="popVals" aria-live="polite"></div></div>
+    <p class="pop-meta"><span>${meta}</span><span id="popOther"></span></p>
+    <p class="pop-meta" id="popDemand"></p>
+    ${it.variants ? `<div class="fr" role="group" aria-label="Variant">${TG.map(([k, w]) => `<button type="button" data-tg="${k}" aria-pressed="false">${w}</button>`).join('')}</div>` : ''}
+    <div class="go">${P.info ? '<button class="primary" type="button" data-act="you">Add to your side</button><button class="primary them" type="button" data-act="them">Add to their side</button>'
+    : `${edit ? '<button type="button" data-act="remove">Remove</button>' : qty}<button class="primary${!edit && P.side === 'them' ? ' them' : ''}" type="button" data-act="${edit ? 'save' : 'add'}">${edit ? 'Save' : `Add to ${P.side === 'you' ? 'your' : 'their'} side`}</button>`}</div>
+    <div class="pop-extra">${edit ? `<button type="button" data-act="dup">Add another</button><button type="button" data-act="move">Move to ${sideWord(other(P.edit.side))}</button>` : ''}${it.e && it.cat === 'pet' && document.body.dataset.view !== 'forecast' && (P.info || edit) ? '<button type="button" data-act="history">See history</button>' : ''}</div>
+    <button class="pick-x" type="button" data-pop-close aria-label="Close">${X}</button>`;
   $('#pop').hidden = false; P.popOpen = true;
   $$('.tile', $('#pickGrid')).forEach(t => t.setAttribute('aria-selected', String(t.dataset.id === it.id)));
   updatePop();
-  $('[data-act="add"], [data-act="save"]', $('#popCard')).focus({ preventScroll: true });
+  $('.go .primary', $('#popCard')).focus({ preventScroll: true });
 }
 function closePop() {
   if (!P.popOpen) return;
-  if (P.edit) { closePicker(); return; }
+  if (P.edit || P.info) { closePicker(); return; }
   P.popOpen = false; P.sel = null;
   $('#pop').hidden = true;
   $$('.tile[aria-selected="true"]', $('#pickGrid')).forEach(t => t.setAttribute('aria-selected', 'false'));
@@ -518,7 +410,6 @@ function addMany(side, entry, n) {
   const room = MAX_SLOTS - S[side].length;
   if (room <= 0) { toast(`${cap(sideWord(side))} side is full (${MAX_SLOTS}/${MAX_SLOTS})`); return 0; }
   const count = Math.min(n, room);
-  pops[side] = S[side].length;
   commit(() => { for (let i = 0; i < count; i++) S[side].push({ ...entry }); });
   return count;
 }
@@ -526,14 +417,20 @@ function confirmPop(act) {
   const it = P.sel;
   if (!it) return;
   const entry = { id: it.id, t: P.tier, f: P.flag };
+  if (act === 'history') { const key = `${P.tier}|${P.flag}`; closePicker(); setView('forecast'); openForecast(it.id, key); return; }
+  if (P.info) {
+    if (!addMany(act, entry, 1)) return;
+    closePicker();
+    toast(`${it.name} added to ${sideWord(act)}`, document.body.dataset.view === 'calc' ? null : { label: 'Open trade', fn: () => setView('calc') });
+    return;
+  }
   if (P.edit) {
     const { side, i } = P.edit;
     if (act === 'save') { commit(() => { S[side][i] = entry; }); toast('Updated'); closePicker(); }
-    else if (act === 'dup') { if (addMany(side, entry, 1)) toast('Duplicated'); closePicker(); }
+    else if (act === 'dup') { if (addMany(side, entry, 1)) toast('Added another'); closePicker(); }
     else if (act === 'move') {
       const to = other(side);
       if (S[to].length >= MAX_SLOTS) { toast(`${cap(sideWord(to))} side is full`); return; }
-      pops[to] = S[to].length;
       commit(() => { S[side].splice(i, 1); S[to].push(entry); });
       closePicker();
     } else if (act === 'remove') {
@@ -548,7 +445,7 @@ function confirmPop(act) {
   toast(`${n > 1 ? n + '\u00D7 ' : ''}${it.name} added to ${sideWord(P.side)}`);
   if (P.keep) {
     P.qty = 1; closePop();
-    if (!isMobile()) $('#pickQ').select();
+    if (!isTouch()) $('#pickQ').select();
   } else closePicker();
 }
 
@@ -563,8 +460,6 @@ function initPicker() {
     if (e.key === 'Enter' && P.list[0]) { e.preventDefault(); applyDefs(); showPop(P.list[0]); }
     if (e.key === 'ArrowDown') { e.preventDefault(); const t = $('.tile', $('#pickGrid')); if (t) t.focus(); }
   });
-  $('#pickBoth').addEventListener('change', e => { P.both = e.target.checked; filterPicker(); });
-  $('#pickKeep').addEventListener('change', e => { P.keep = e.target.checked; try { localStorage.setItem('parity:keep', P.keep ? '1' : '0'); } catch (err) { /* ignore */ } });
 
   const grid = $('#pickGrid');
   grid.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) { applyDefs(); showPop(DB.byId.get(t.dataset.id)); } });
@@ -589,13 +484,11 @@ function initPicker() {
   card.addEventListener('click', e => {
     const tg = e.target.closest('[data-tg]');
     if (tg) { togglePop(tg.dataset.tg); return; }
+    const q = e.target.closest('[data-q]');
+    if (q) { P.qty += +q.dataset.q; updatePop(); return; }
     const b = e.target.closest('[data-act]');
     if (b) confirmPop(b.dataset.act);
   });
-  card.addEventListener('change', e => {
-    if (e.target.id === 'popQty') { P.qty = +e.target.value || 1; updatePop(); }
-  });
-
   // keep focus inside whichever layer is on top
   picker.addEventListener('keydown', e => {
     if (e.key !== 'Tab') return;
@@ -614,30 +507,38 @@ function initPicker() {
   });
 }
 
-/* ------------------------------------------------------------------ the full list */
-const L = { q: '', cat: 'all', tier: 0, both: false, sort: 'a', shown: 0, list: [] };
+/* ------------------------------------------------------------------ value list */
+const L = { q: '', cat: 'pet', tier: 0, flag: 3, sort: 'a', shown: 0, list: [], now: { t: 0, f: 3 }, toks: [] };
 const LCHUNK = 60;
 
 function rowHTML(it) {
   const cell = k => {
-    const p = price(it, k, L.tier, defFlag()), m = movement(it, k, L.tier, defFlag());
-    return p == null ? `<div class="cell num ${k} none" role="cell">—</div>` : `<div class="cell num ${k}" role="cell">${fmt(p)}${m ? arrow(m) : ''}</div>`;
+    const p = price(it, k, L.now.t, L.now.f), m = movement(it, k, L.now.t, L.now.f);
+    return `<span class="cell num ${k}${p == null ? ' none' : ''}" role="cell">${p == null ? 'Not listed' : `<i class="seg-dot ${k}"></i>${fmt(p)}${m ? arrow(m) : ''}`}</span>`;
   };
-  const d = starsHTML(it, L.tier, defFlag());
-  return `<div class="trow" role="row"><div class="cell name" role="cell"><span class="thumb">${imgTag(it)}</span><span class="nm"><b>${esc(it.name)}</b><small>${it.rar ? esc(it.rar) + ' · ' : ''}${esc(CAT_LABEL[it.cat] || '')}</small></span></div>${cell('a')}${cell('e')}<div class="cell dem" role="cell">${d}</div><div class="cell act" role="cell"><button class="mini" type="button" data-lq="you:${esc(it.id)}">+ You</button><button class="mini" type="button" data-lq="them:${esc(it.id)}">+ Them</button></div></div>`;
+  return `<button class="trow" type="button" role="row" data-item="${esc(it.id)}" data-t="${L.now.t}" data-f="${L.now.f}"><span class="cell name" role="cell">${thumb(it)}<span class="nm"><b>${esc(it.name)}</b><small>${it.rar ? esc(it.rar) + ' \u00B7 ' : ''}${esc(CAT_LABEL[it.cat] || '')}</small></span></span>`
+    + `<span class="cell dem" role="cell">${starsHTML(it, L.now.t, L.now.f)}</span>${cell('a')}${cell('e')}</button>`;
 }
 function filterTable() {
-  const toks = L.q.trim().toLowerCase().split(/\s+/).map(loose).filter(Boolean);
-  let arr = DB.items.filter(it => (L.cat === 'all' || it.cat === L.cat) && (!L.both || (it.a && it.e)) && toks.every(t => it.k.includes(t))
-    && (L.tier === 0 || tierAvailable(it, L.tier)));
-  const val = (it, k) => { const p = price(it, k, L.tier, defFlag()); return p == null ? -1 : p; };
-  if (L.sort === 'name') arr.sort((x, y) => x.name.localeCompare(y.name));
-  else arr.sort((x, y) => (val(y, L.sort) - val(x, L.sort)) || x.name.localeCompare(y.name));
+  const { toks, v } = parseSearch(L.q);
+  L.now = v || { t: L.tier, f: L.flag }; // what is on screen: the variant typed, else the buttons
+  L.toks = toks;
+  const val = it => price(it, L.sort, L.now.t, L.now.f) ?? -1;
+  const arr = DB.items.filter(it => (!v || it.variants) && sites().some(k => price(it, k, L.now.t, L.now.f) != null) && (toks.length ? matches(it, toks) : L.cat === 'all' || it.cat === L.cat));
+  arr.sort(L.sort === 'name' ? (x, y) => x.name.localeCompare(y.name) : (x, y) => (val(y) - val(x)) || x.name.localeCompare(y.name));
   L.list = arr; L.shown = 0;
   $('#tbody').innerHTML = '';
   moreTable();
+  $('#table').hidden = !arr.length;
+  $('#table').dataset.src = S.src;
   $('#listEmpty').hidden = arr.length > 0;
-  $$('.th[data-sort]').forEach(h => h.classList.toggle('sorted', h.dataset.sort === L.sort));
+  if (!arr.length) $('#listEmpty').innerHTML = emptyHTML(toks, v);
+  const unit = { f: ', in Frost Dragons', r: { a: ', in ride potions', c: ', in ride potions on amvgg' }[S.src] || '' }[S.mode] || '';
+  $('#listSub').textContent = `${variantName(L.now.t, L.now.f)} prices for pets${unit}. Tap one to add it.`;
+  setPressed($('#listCats'), toks.length ? '' : L.cat);
+  const on = { f: L.now.f & 1, r: L.now.f & 2, n: L.now.t === 1, m: L.now.t === 2 };
+  $$('#listVar button').forEach(b => b.setAttribute('aria-pressed', String(!!on[b.dataset.tg])));
+  $$('.th[data-sort]').forEach(x => { x.classList.toggle('sorted', x.dataset.sort === L.sort); });
 }
 function moreTable() {
   if (L.shown >= L.list.length) return;
@@ -648,44 +549,30 @@ function moreTable() {
 function initList() {
   const counts = {};
   for (const it of DB.items) counts[it.cat] = (counts[it.cat] || 0) + 1;
-  buildChips($('#listCats'), L.cat, counts, c => { L.cat = c; setPressed($('#listCats'), c); filterTable(); });
+  buildChips($('#listCats'), L.cat, counts, c => { L.cat = c; L.q = ''; $('#listQ').value = ''; filterTable(); });
+  L.sort = sites()[0]; L.tier = defTier(); L.flag = defFlag();
   $('#listQ').addEventListener('input', e => { L.q = e.target.value; filterTable(); });
-  $('#listBoth').addEventListener('change', e => { L.both = e.target.checked; filterTable(); });
-  listTierSeg = seg($('#listTier'), b => { L.tier = +b.dataset.tier; filterTable(); });
-  $('#table').addEventListener('click', e => {
-    const s = e.target.closest('[data-sort]');
-    if (s) { L.sort = s.dataset.sort; filterTable(); return; }
-    const q = e.target.closest('[data-lq]');
-    if (q) {
-      const [side, id] = q.dataset.lq.split(':');
-      openPicker(side, null, DB.byId.get(id));
-    }
+  $('#listVar').addEventListener('click', e => {
+    const b = e.target.closest('[data-tg]'), k = b && b.dataset.tg;
+    if (!k) return;
+    if (parseSearch(L.q).v) { L.tier = L.now.t; L.flag = L.now.f; L.q = L.toks.join(' '); $('#listQ').value = L.q; } // the buttons take over from a typed variant
+    if (k === 'f') L.flag ^= 1; else if (k === 'r') L.flag ^= 2;
+    else { const t = k === 'n' ? 1 : 2; L.tier = L.tier === t ? 0 : t; }
+    filterTable();
   });
+  $('#table').addEventListener('click', e => { const s = e.target.closest('[data-sort]'); if (s) { L.sort = s.dataset.sort; filterTable(); } });
   if ('IntersectionObserver' in window) new IntersectionObserver(es => { if (es[0].isIntersecting) moreTable(); }, { rootMargin: '600px' }).observe($('#listSentinel'));
   filterTable();
 }
 
-/* ------------------------------------------------------------------ recent moves */
-function renderMoves() {
-  const out = [];
-  for (const it of DB.items) {
-    for (const k of ['a', 'e']) {
-      const b = it[k];
-      if (!isRecent(b)) continue;
-      for (let t = 0; t < 3; t++) {
-        const from = b.p[t] && b.p[t][0], to = b.v[t] && b.v[t][0];
-        if (from != null && to != null && from !== to) { out.push({ it, k, t, from, to, r: (to - from) / from }); break; }
-      }
-    }
-  }
-  out.sort((x, y) => Math.abs(y.r) - Math.abs(x.r));
-  const box = $('#moves');
-  if (!out.length) {
-    box.innerHTML = '<div class="move-empty"><b>Nothing has moved yet.</b>Parity refreshes both lists every day. Anything that changes shows up here.</div>';
-    return;
-  }
-  $('#changesNote').textContent = `${out.length} change${out.length === 1 ? '' : 's'} in the last few days. Biggest moves first.`;
-  box.innerHTML = out.slice(0, 24).map(m => `<div class="move"><span class="thumb">${imgTag(m.it)}</span><span class="nm"><b>${esc(m.it.name)}</b><small><i class="seg-dot ${m.k}"></i>${SRC[m.k].name}${m.t ? ' · ' + TIER_SHORT[m.t] : ''}</small></span><span class="delta ${m.r > 0 ? 'up' : 'down'}"><b>${m.r > 0 ? '▲' : '▼'} ${pct(m.r)}</b><span>${fmt(conv(m.k, m.from))} → ${fmt(conv(m.k, m.to))}</span></span></div>`).join('');
+/* any pet, on any page, opens the same popup */
+function initItems() {
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-item]');
+    if (b) openItem(DB.byId.get(b.dataset.item), +b.dataset.t, +b.dataset.f);
+    const t = e.target.closest('[data-try]');
+    if (t) setSource(t.dataset.try);
+  });
 }
 
 /* ------------------------------------------------------------------ settings (value mode, demand, default pet type) */
@@ -698,7 +585,9 @@ function modeNoteText() {
 function updateSettingsUI() {
   for (const k of ['f', 'r', 'n', 'm']) { const b = $(`#defTg [data-def="${k}"]`); if (b) b.setAttribute('aria-pressed', String(!!S.defs[k])); }
   if (modeSeg) modeSeg.select(b => b.dataset.mode === S.mode);
+  if (fairSeg) fairSeg.select(b => +b.dataset.fair === S.fair);
   $('#demandToggle').checked = S.demand;
+  $('#keepToggle').checked = P.keep;
   $('#modeNote').textContent = modeNoteText();
   const u = (MODES.find(m => m[0] === S.mode) || [])[2] || '';
   const badge = $('#settingsBadge');
@@ -708,9 +597,11 @@ function initSettings() {
   const btn = $('#settingsBtn'), pop = $('#settings');
   const open = on => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
   btn.addEventListener('click', e => { e.stopPropagation(); open(pop.hidden); });
-  document.addEventListener('click', e => { if (!pop.hidden && !e.target.closest('#settings') && !e.target.closest('#settingsBtn')) open(false); });
+  document.addEventListener('click', e => { if (!pop.hidden && !e.target.closest('#settings, #settingsBtn')) open(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden && !P.open) { open(false); btn.focus(); } });
   modeSeg = seg($('#modeSeg'), b => setMode(b.dataset.mode));
+  fairSeg = seg($('#fairSeg'), b => setFair(+b.dataset.fair));
+  $('#keepToggle').addEventListener('change', e => { P.keep = e.target.checked; try { localStorage.setItem('parity:keep', P.keep ? '1' : '0'); } catch (err) { /* ignore */ } });
   $('#demandToggle').addEventListener('change', e => setDemand(e.target.checked));
   $('#defTg').addEventListener('click', e => {
     const b = e.target.closest('[data-def]');
@@ -740,42 +631,51 @@ function initKeys() {
       return;
     }
     if (typing || e.altKey || mod) return;
-    if (e.key === '/') { e.preventDefault(); openPicker(P.lastSide, null, null, true); }
+    if (e.key === '/') {
+      e.preventDefault();
+      const q = $({ list: '#listQ', updates: '#updQ', forecast: '#fcQ' }[document.body.dataset.view] || 'none');
+      if (q) q.focus(); else openPicker(P.lastSide, null, null, true);
+    }
     else if (['1', '2', '3'].includes(e.key)) setSource(['a', 'e', 'c'][+e.key - 1]);
   });
 }
 
-/* ------------------------------------------------------------------ views (calculator / updates) */
+/* ------------------------------------------------------------------ views (calculator / value list / updates / forecast) */
+const VIEWS = { calc: ['#calc'], list: ['#list'], updates: ['#updates'], forecast: ['#forecast'] };
 function setView(view, push = true) {
-  const upd = view !== 'calc';
   document.body.dataset.view = view;
-  for (const el of [$('.hero'), $('#calc'), $('#list'), $('#changes')]) if (el) el.hidden = upd;
-  $('#updates').hidden = view !== 'updates';
-  $('#forecast').hidden = view !== 'forecast';
+  for (const [v, els] of Object.entries(VIEWS)) els.forEach(s => { $(s).hidden = v !== view; });
   if (view === 'forecast') openForecast();
+  if (view === 'updates') renderUpdates();
   $$('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
   if (push) {
     const u = new URL(location.href);
-    if (upd) u.searchParams.set('view', view); else u.searchParams.delete('view');
-    history.replaceState(null, '', u);
+    if (view !== 'calc') u.searchParams.set('view', view); else u.searchParams.delete('view');
+    if (u.href !== location.href) history.pushState(null, '', u);
   }
   scrollTo(0, 0);
 }
 function initViews() {
   $('#views').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
-  const v = new URLSearchParams(location.search).get('view');
-  if (v === 'updates' || v === 'forecast') setView(v, false);
+  const fromURL = () => { const v = new URLSearchParams(location.search).get('view'); return Object.hasOwn(VIEWS, v || '') ? v : 'calc'; };
+  setView(fromURL(), false);
+  addEventListener('popstate', () => {
+    closePicker();
+    history.replaceState(null, '', location.pathname + location.search + hash()); // Back changes the page, never the trade
+    if (fromURL() !== document.body.dataset.view) setView(fromURL(), false);
+  });
+  $('#nav .brand').addEventListener('click', () => setView('calc'));
 }
 
 /* ------------------------------------------------------------------ boot */
 function fail(msg) {
   $('#freshness').textContent = 'Values unavailable';
-  $('#stageSub').textContent = msg;
+  $('#word').textContent = msg;
   toast(msg);
 }
 
 async function init() {
-  initTheme(); initScroll(); initReveal();
+  initTheme(); initScroll();
   restore();
   srcSeg = seg($('#srcSeg'), b => setSource(b.dataset.src));
   srcSeg.select(b => b.dataset.src === S.src);
@@ -790,21 +690,24 @@ async function init() {
   const when = new Date(m.generated_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   $('#freshness').textContent = `Updated ${when} · ${m.total.toLocaleString('en-US')} items · ${m.both.toLocaleString('en-US')} on both sites`;
 
-  initTrade(); initPicker(); initList(); renderMoves(); initKeys(); initSettings();
+  $$('[data-pets]').forEach(b => { b.innerHTML = b.dataset.pets.split(' ').map(id => DB.byId.get(id)).filter(it => it && it.img && it.img[0]).map(it => `<img src="${esc(it.img[0])}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`).join(''); });
+  initTrade(); initPicker(); initList(); initItems(); initKeys(); initSettings();
   initViews();
-  initUpdates(imgTag); initForecast(imgTag);
+  initUpdates(seg); initForecast();
   subscribe(what => {
     if (what === 'src') {
       srcSeg.select(b => b.dataset.src === S.src);
-      renderTrade();
-      if (P.open) { if (!P.edit) filterPicker(); updatePop(); }
+      if (L.sort !== 'name' && !sites().includes(L.sort)) L.sort = S.src;
+      renderTrade(); filterTable(); renderUpdates();
+      if (P.open) { if (!P.edit && !P.info) filterPicker(); updatePop(); }
     } else if (what === 'mode' || what === 'prefs') {
-      renderTrade(); filterTable(); renderMoves(); renderUpdates(); updateSettingsUI();
-      if (P.open) { if (!P.edit) filterPicker(); updatePop(); }
-    } else if (what === 'fair') renderVerdict();
+      if (what === 'prefs') { L.tier = defTier(); L.flag = defFlag(); }
+      renderTrade(); filterTable(); renderUpdates(); updateSettingsUI();
+      if (document.body.dataset.view === 'forecast') openForecast();
+      if (P.open) { if (!P.edit && !P.info) filterPicker(); updatePop(); }
+    } else if (what === 'fair') { renderResult(); updateSettingsUI(); }
     else renderTrade();
   });
-  pops.all = true;
   renderTrade();
 }
 

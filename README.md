@@ -1,10 +1,11 @@
 # Parity
 
-Adopt Me trade calculator that prices the same trade on two value lists, [amvgg](https://amvgg.com) and [Elvebredd](https://elvebredd.com), side by side. Values refresh daily.
+Adopt Me trade calculator: shows if a trade is a win, fair or a loss on [amvgg](https://amvgg.com) or [Elvebredd](https://elvebredd.com) values, with one tap to switch or compare both. Values refresh daily.
 
 - `site/` static website (no build step), published with GitHub Pages
 - `scripts/` one fetch client per source (generated with reverse-api-engineer)
 - `tools/merge.py` runs both clients, matches items, tracks daily changes, writes `site/data/`
+- `tools/history_pull.py` adds new Elvebredd updates to the history, `tools/forecast.py` rebuilds the forecast from it
 - `.github/workflows/refresh.yml` daily refresh and deploy
 
 The two sources use different value scales, so values are never averaged or converted.

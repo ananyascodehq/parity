@@ -3,6 +3,8 @@ import { MAX_SLOTS, MODE } from './data.js';
 
 const KEY = 'parity:v1';
 export const S = { src: 'a', you: [], them: [], fair: 0.05, mode: 'b', demand: true, defs: { f: 1, r: 1, n: 0, m: 0 } };
+/** The sites being shown: one, or both in Compare (src 'c'). Their scales differ, so values are never added across sites. */
+export const sites = () => (S.src === 'c' ? ['a', 'e'] : [S.src]);
 const PREFS = 'parity:prefs';
 let past = [], future = [];
 const subs = new Set();
@@ -94,8 +96,3 @@ export function setFair(f) { S.fair = f; persist(); emit('fair'); }
 export function setMode(m) { if (!['b', 'f', 'r'].includes(m) || S.mode === m) return; S.mode = m; MODE.m = m; savePrefs(); persist(); emit('mode'); }
 export function setDemand(on) { S.demand = !!on; savePrefs(); emit('prefs'); }
 export function setDefs(d) { S.defs = { f: +!!d.f, r: +!!d.r, n: +!!d.n, m: +(!d.n && !!d.m) }; savePrefs(); emit('prefs'); }
-export function addEntry(side, entry) {
-  if (S[side].length >= MAX_SLOTS) return false;
-  commit(() => S[side].push(entry));
-  return true;
-}

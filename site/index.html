@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Parity - Adopt Me values, side by side</title>
-<meta name="description" content="Build an Adopt Me trade once and see what it is worth on amvgg and Elvebredd, side by side. Values refresh daily.">
-<meta name="theme-color" content="#FAF9F5">
+<title>Parity - Adopt Me trade calculator</title>
+<meta name="description" content="See if an Adopt Me trade is a win, fair or a loss, using amvgg or Elvebredd values. Values refresh daily.">
+<meta name="theme-color" content="#F5FAFF">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23141413'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23D97757'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400..600&family=Geist:wght@400..650&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400..600&family=Geist:wght@400..650&display=swap">
 <link rel="stylesheet" href="css/app.css">
 <script>
   /* set theme before first paint to avoid a flash */
@@ -23,199 +23,162 @@
 </script>
 </head>
 <body>
-<a class="skip" href="#calc">Skip to the calculator</a>
+<a class="skip" href="#top">Skip to the page</a>
 
 <header class="nav" id="nav">
-  <a class="brand" href="#top" aria-label="Parity, back to top"><span class="brand-dot" aria-hidden="true"></span><span>Parity</span></a>
+  <a class="brand" href="#top" aria-label="Parity, go to the calculator"><span class="brand-dot" aria-hidden="true"></span><span>Parity</span></a>
 
-  <div class="seg" id="srcSeg" role="tablist" aria-label="Which site's values to use">
-    <span class="pill" aria-hidden="true"></span>
-    <button role="tab" type="button" data-src="a" aria-selected="true"><span class="seg-dot a"></span>amvgg</button>
-    <button role="tab" type="button" data-src="e" aria-selected="false"><span class="seg-dot e"></span>Elvebredd</button>
-    <button role="tab" type="button" data-src="c" aria-selected="false">Compare</button>
+  <div class="views" id="views" role="group" aria-label="Page">
+    <button type="button" data-view="calc" aria-pressed="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>Calculator</span></button>
+    <button type="button" data-view="list" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Value list</span></button>
+    <button type="button" data-view="updates" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg><span>Updates</span></button>
+    <button type="button" data-view="forecast" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 14l3-4 3 2 4-6"/></svg><span>Forecast</span></button>
   </div>
 
   <div class="nav-actions">
-    <div class="views" id="views" role="group" aria-label="Page">
-      <button type="button" data-view="calc" aria-pressed="true">Calculator</button>
-      <button type="button" data-view="updates" aria-pressed="false">Updates</button>
-      <button type="button" data-view="forecast" aria-pressed="false">Forecast</button>
+    <div class="seg" id="srcSeg" role="tablist" aria-label="Which site's values to use">
+      <span class="pill" aria-hidden="true"></span>
+      <button role="tab" type="button" data-src="a" aria-selected="true"><span class="seg-dot a"></span>amvgg</button>
+      <button role="tab" type="button" data-src="e" aria-selected="false"><span class="seg-dot e"></span>Elvebredd</button>
+      <button role="tab" type="button" data-src="c" aria-selected="false">Compare</button>
     </div>
-    <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch between light and dark theme">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>
-    </button>
+    <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg><em class="badge" id="settingsBadge" hidden></em></button>
+    <div class="settings" id="settings" hidden role="dialog" aria-label="Settings">
+      <div class="s-group">
+        <div class="s-title">Value mode</div>
+        <div class="seg small" id="modeSeg" role="tablist" aria-label="Value mode">
+          <span class="pill" aria-hidden="true"></span>
+          <button role="tab" type="button" data-mode="b" aria-selected="true">Baseless</button>
+          <button role="tab" type="button" data-mode="f" aria-selected="false">Frost</button>
+          <button role="tab" type="button" data-mode="r" aria-selected="false">Ride Pot</button>
+        </div>
+        <p class="s-note" id="modeNote"></p>
+      </div>
+      <div class="s-group">
+        <div class="s-title">Default pet type</div>
+        <div class="tgs s-tgs" id="defTg" role="group" aria-label="Default pet type">
+          <button class="tg" type="button" data-tg="f" data-def="f" aria-pressed="true"><b>F</b><span>Fly</span></button>
+          <button class="tg" type="button" data-tg="r" data-def="r" aria-pressed="true"><b>R</b><span>Ride</span></button>
+          <button class="tg" type="button" data-tg="n" data-def="n" aria-pressed="false"><b>N</b><span>Neon</span></button>
+          <button class="tg" type="button" data-tg="m" data-def="m" aria-pressed="false"><b>M</b><span>Mega</span></button>
+        </div>
+        <p class="s-note">What a pet starts as when you open it.</p>
+      </div>
+      <div class="s-group">
+        <div class="s-title">What counts as fair</div>
+        <div class="seg small" id="fairSeg" role="tablist" aria-label="What counts as fair">
+          <span class="pill" aria-hidden="true"></span>
+          <button role="tab" type="button" data-fair="0.02" aria-selected="false">Within 2%</button>
+          <button role="tab" type="button" data-fair="0.05" aria-selected="true">Within 5%</button>
+          <button role="tab" type="button" data-fair="0.1" aria-selected="false">Within 10%</button>
+        </div>
+      </div>
+      <div class="s-group s-row">
+        <span class="s-title">Keep the picker open after adding</span>
+        <label class="toggle"><input type="checkbox" id="keepToggle" aria-label="Keep the picker open after adding"><span class="sw" aria-hidden="true"></span></label>
+      </div>
+      <div class="s-group s-row">
+        <span class="s-title">Show demand</span>
+        <label class="toggle"><input type="checkbox" id="demandToggle" checked aria-label="Show demand"><span class="sw" aria-hidden="true"></span></label>
+      </div>
+      <div class="s-group s-row">
+        <span class="s-title">Dark theme</span>
+        <label class="toggle"><input type="checkbox" id="themeToggle" aria-label="Dark theme"><span class="sw" aria-hidden="true"></span></label>
+      </div>
+    </div>
   </div>
 </header>
 
 <main id="top">
-  <section class="hero" aria-labelledby="heroTitle">
-    <div class="wrap hero-inner">
-      <div>
-        <p class="eyebrow" id="freshness">Loading today's values</p>
-        <h1 id="heroTitle">Adopt Me trade values, compared.</h1>
-        <p class="lede">Build a trade once, then see what it is worth on amvgg and on Elvebredd.</p>
-      </div>
-      <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i class="o"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    </div>
-  </section>
-
   <section class="wrap stage-wrap" id="calc" aria-label="Trade calculator">
     <div class="stage" id="stage">
-      <div class="stage-head">
-        <div>
-          <h2 class="stage-title">Trade calculator</h2>
-          <p class="stage-sub" id="stageSub">Add up to 18 items per side.</p>
-        </div>
-        <div class="tools" role="toolbar" aria-label="Trade tools">
-          <button class="tool" id="undoBtn" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><span>Undo</span></button>
-          <button class="tool" id="redoBtn" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg><span>Redo</span></button>
-          <button class="tool" id="exampleBtn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 18.5 12 15.6 7 18.5l1.4-5.7L4 9l5.8-.7z"/></svg><span>Example</span></button>
-          <button class="tool" id="clearBtn" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Clear</span></button>
-          <button class="tool" id="settingsBtn" type="button" aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg><span>Settings</span><em class="badge" id="settingsBadge" hidden></em></button>
-          <button class="tool primary" id="shareBtn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg><span>Copy link</span></button>
-        </div>
-      <div class="settings" id="settings" hidden role="dialog" aria-label="Calculator settings">
-        <div class="s-group">
-          <div class="s-title">Value mode</div>
-          <div class="seg small" id="modeSeg" role="tablist" aria-label="Value mode">
-            <span class="pill" aria-hidden="true"></span>
-            <button role="tab" type="button" data-mode="b" aria-selected="true">Baseless</button>
-            <button role="tab" type="button" data-mode="f" aria-selected="false">Frost</button>
-            <button role="tab" type="button" data-mode="r" aria-selected="false">Ride Pot</button>
-          </div>
-          <p class="s-note" id="modeNote"></p>
-        </div>
-        <div class="s-group">
-          <div class="s-title">Default pet type</div>
-          <div class="tgs s-tgs" id="defTg" role="group" aria-label="Default pet type">
-            <button class="tg" type="button" data-tg="f" data-def="f" aria-pressed="true"><b>F</b><span>Fly</span></button>
-            <button class="tg" type="button" data-tg="r" data-def="r" aria-pressed="true"><b>R</b><span>Ride</span></button>
-            <button class="tg" type="button" data-tg="n" data-def="n" aria-pressed="false"><b>N</b><span>Neon</span></button>
-            <button class="tg" type="button" data-tg="m" data-def="m" aria-pressed="false"><b>M</b><span>Mega</span></button>
-          </div>
-          <p class="s-note">What a pet starts as when you open it.</p>
-        </div>
-        <div class="s-group s-row">
-          <span class="s-title">Show demand</span>
-          <label class="toggle"><input type="checkbox" id="demandToggle" checked aria-label="Show demand"><span class="sw" aria-hidden="true"></span></label>
-        </div>
+      <div class="result">
+        <div class="confetti" id="confetti" aria-hidden="true"></div>
+        <div class="peek" data-pets="owl parrot" aria-hidden="true"></div>
+        <button class="stage-act" id="swapBtn" type="button" aria-label="Swap the two sides" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>Swap</span></button>
+        <div aria-live="polite"><h1 id="word">Loading values</h1><p id="diff"></p><div class="vs" id="vs" hidden></div></div>
+        <button class="stage-act" id="clearBtn" type="button" aria-label="Clear the trade" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Clear</span></button>
       </div>
+      <div class="board">
+        <section class="tray" aria-labelledby="hYou">
+          <div class="tray-head"><h2 id="hYou">You</h2><b id="totalYou"></b></div>
+          <div class="slots" id="slotsYou"></div>
+        </section>
+        <section class="tray them" aria-labelledby="hThem">
+          <div class="tray-head"><h2 id="hThem">Them</h2><b id="totalThem"></b></div>
+          <div class="slots" id="slotsThem"></div>
+        </section>
       </div>
+    </div>
 
-      <div class="verdict" id="verdict" aria-live="polite"></div>
-
-      <div class="trade">
-        <div class="side" id="sideYou" data-side="you">
-          <div class="side-head"><h3>You</h3><span class="count" id="countYou">0/18</span></div>
-          <div class="slots-wrap"><div class="slots" id="slotsYou" data-lenis-prevent-x></div></div>
-          <div class="side-total"><span class="lbl">Total</span><span class="val" id="totalYou">0</span></div>
-          <p class="side-note" id="noteYou" aria-live="polite"></p>
-        </div>
-
-        <div class="swap-col">
-          <button class="swap" id="swapBtn" type="button" aria-label="Swap the two sides">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4"/><path d="M3 8h14"/><path d="M17 20l4-4-4-4"/><path d="M21 16H7"/></svg>
-          </button>
-          <span class="swap-lbl">Swap sides</span>
-        </div>
-
-        <div class="side" id="sideThem" data-side="them">
-          <div class="side-head"><h3>Them</h3><span class="count" id="countThem">0/18</span></div>
-          <div class="slots-wrap"><div class="slots" id="slotsThem"></div></div>
-          <div class="side-total"><span class="lbl">Total</span><span class="val" id="totalThem">0</span></div>
-          <p class="side-note" id="noteThem" aria-live="polite"></p>
-        </div>
+    <div class="under">
+      <p class="fresh" id="freshness">Loading today's values</p>
+      <div class="tools" role="toolbar" aria-label="Trade tools">
+        <button class="tool" id="exampleBtn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 18.5 12 15.6 7 18.5l1.4-5.7L4 9l5.8-.7z"/></svg><span>Example</span></button>
+        <button class="tool" id="undoBtn" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><span>Undo</span></button>
+        <button class="tool" id="redoBtn" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg><span>Redo</span></button>
+        <button class="tool" id="shareBtn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg><span>Copy link</span></button>
       </div>
-
     </div>
   </section>
 
-  <section class="wrap block" id="list" aria-labelledby="listTitle">
-    <div class="block-head reveal">
-      <div>
-        <p class="kicker">The lists</p>
-        <h2 id="listTitle">Every item, both sites.</h2>
+  <section class="wrap page" id="list" aria-labelledby="listTitle" hidden>
+    <header class="page-head"><div><h1 id="listTitle">Value list</h1><p id="listSub"></p></div><div class="peek" data-pets="bat-dragon giraffe owl" aria-hidden="true"></div></header>
+    <div class="controls">
+      <label class="search big"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="listQ" type="search" placeholder="Search, like nfr owl" autocomplete="off" spellcheck="false" aria-label="Search the value list"></label>
+      <div class="fr" id="listVar" role="group" aria-label="Show prices for">
+        <button type="button" data-tg="f">Fly</button>
+        <button type="button" data-tg="r">Ride</button>
+        <button type="button" data-tg="n">Neon</button>
+        <button type="button" data-tg="m">Mega</button>
       </div>
-      <p class="block-note">Each site uses its own scale, so compare ranking and gaps, not raw numbers.</p>
     </div>
-
-    <div class="list-controls reveal">
-      <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="listQ" type="search" placeholder="Search items" autocomplete="off" spellcheck="false" aria-label="Search the value list"></label>
-      <div class="seg small" id="listTier" role="tablist" aria-label="Variant">
-        <span class="pill" aria-hidden="true"></span>
-        <button role="tab" type="button" data-tier="0" aria-selected="true">Normal</button>
-        <button role="tab" type="button" data-tier="1" aria-selected="false">Neon</button>
-        <button role="tab" type="button" data-tier="2" aria-selected="false">Mega</button>
-      </div>
-      <label class="toggle"><input type="checkbox" id="listBoth"><span class="sw" aria-hidden="true"></span><span>On both sites</span></label>
-    </div>
-    <div class="chips reveal" id="listCats" role="group" aria-label="Category"></div>
-
-    <div class="table reveal" id="table" role="table" aria-label="Value list">
+    <div class="chips" id="listCats" role="group" aria-label="Category"></div>
+    <div class="table" id="table" role="table" aria-label="Value list">
       <div class="trow thead" role="row">
         <button class="th name" type="button" data-sort="name" role="columnheader">Item</button>
-        <button class="th num" type="button" data-sort="a" role="columnheader"><span class="seg-dot a"></span>amvgg</button>
-        <button class="th num" type="button" data-sort="e" role="columnheader"><span class="seg-dot e"></span>Elvebredd</button>
         <span class="th dem" role="columnheader">Demand</span>
-        <span class="th act" role="columnheader"><span class="sr">Add to trade</span></span>
+        <button class="th num a" type="button" data-sort="a" role="columnheader">amvgg</button>
+        <button class="th num e" type="button" data-sort="e" role="columnheader">Elvebredd</button>
       </div>
       <div id="tbody" role="rowgroup"></div>
       <div class="sentinel" id="listSentinel" aria-hidden="true"></div>
     </div>
-    <p class="empty" id="listEmpty" hidden>Nothing matches that search.</p>
+    <div class="empty" id="listEmpty" hidden></div>
   </section>
 
-  <section class="wrap block updates" id="updates" aria-labelledby="updTitle" hidden>
-    <div class="block-head">
-      <div>
-        <p class="kicker">Value updates</p>
-        <h2 id="updTitle">What changed, and how.</h2>
+  <section class="wrap page" id="updates" aria-labelledby="updTitle" hidden>
+    <header class="page-head"><div><h1 id="updTitle">Updates</h1><p>Every value change, newest first. Tap a pet to see more.</p></div><div class="peek" data-pets="parrot frost-dragon crow" aria-hidden="true"></div></header>
+    <div class="controls">
+      <label class="search big"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="updQ" type="search" placeholder="Search changes" autocomplete="off" spellcheck="false" aria-label="Search changes"></label>
+      <div class="seg" id="updDir" role="tablist" aria-label="Direction">
+        <span class="pill" aria-hidden="true"></span>
+        <button role="tab" type="button" data-dir="all" aria-selected="true">All</button>
+        <button role="tab" type="button" data-dir="up" aria-selected="false">Going up</button>
+        <button role="tab" type="button" data-dir="down" aria-selected="false">Going down</button>
       </div>
-      <p class="upd-stamp" id="updStamp"></p>
-    </div>
-    <p class="block-note upd-meta" id="updMeta">Loading the change history</p>
-
-    <div class="list-controls">
-      <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="updQ" type="search" placeholder="Search updated items" autocomplete="off" spellcheck="false" aria-label="Search updated items"></label>
-      <label class="toggle"><input type="checkbox" id="updPets"><span class="sw" aria-hidden="true"></span><span>Pets only</span></label>
-      <span class="results" id="updCount"></span>
-    </div>
-    <div class="chips" id="updSrc" role="group" aria-label="Site">
-      <button class="chip" type="button" data-src="all" aria-pressed="true">Both sites</button>
-      <button class="chip" type="button" data-src="a" aria-pressed="false">amvgg</button>
-      <button class="chip" type="button" data-src="e" aria-pressed="false">Elvebredd</button>
-    </div>
-    <div class="upds" id="updList"></div>
-    <button class="tool upd-more" id="updMore" type="button" hidden>Show more</button>
-  </section>
-
-  <section class="wrap block" id="forecast" aria-labelledby="fcTitle" hidden>
-    <div class="block-head">
-      <div>
-        <p class="kicker">Forecast (test)</p>
-        <h2 id="fcTitle">Where a value might go.</h2>
+      <div class="seg" id="updSort" role="tablist" aria-label="Order">
+        <span class="pill" aria-hidden="true"></span>
+        <button role="tab" type="button" data-sort="value" aria-selected="true">Most valuable</button>
+        <button role="tab" type="button" data-sort="move" aria-selected="false">Biggest change</button>
       </div>
-      <p class="upd-stamp" id="fcMeta"></p>
+      <label class="toggle"><input type="checkbox" id="updPets" checked><span class="sw" aria-hidden="true"></span><span>Pets only</span></label>
     </div>
-    <div class="list-controls">
-      <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="fcQ" type="search" placeholder="Search a pet" autocomplete="off" spellcheck="false" aria-label="Search a pet"></label>
-    </div>
-    <div class="fc-res" id="fcRes" hidden></div>
-    <p class="block-note">Items the model expects to move:</p>
-    <div class="chips" id="fcPicks"></div>
-    <div class="fc-out" id="fcOut"></div>
+    <div id="updList"><p class="empty">Loading changes</p></div>
   </section>
 
-  <section class="wrap block" id="changes" aria-labelledby="changesTitle">
-    <div class="block-head reveal">
-      <div>
-        <p class="kicker">Daily movement</p>
-        <h2 id="changesTitle">What moved recently.</h2>
-      </div>
-      <p class="block-note" id="changesNote">Changes since the previous refresh show here for a few days.</p>
+  <section class="wrap page" id="forecast" aria-labelledby="fcTitle" hidden>
+    <header class="page-head"><div><h1 id="fcTitle">Forecast</h1><p id="fcSub">An experiment using Elvebredd values.</p></div><div class="peek" data-pets="balloon-unicorn giant-panda evil-unicorn" aria-hidden="true"></div></header>
+    <div class="controls fc-find">
+      <label class="search big"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="fcQ" type="search" placeholder="Search, like nfr owl" autocomplete="off" spellcheck="false" aria-label="Search for a pet"></label>
+      <div class="fc-res" id="fcRes" hidden></div>
     </div>
-    <div class="moves reveal" id="moves"></div>
+    <div class="fc-layout">
+      <div class="panel" id="fcOut"><p class="empty">Loading history</p></div>
+      <aside id="fcSide" hidden><h2 class="day">Expected to move<small>next 30 days</small></h2><div class="moves" id="fcPicks"></div></aside>
+    </div>
   </section>
+
 </main>
 
 <footer class="foot">
@@ -230,38 +193,27 @@
 
 <div class="modal" id="picker" hidden>
   <div class="scrim" data-close></div>
-  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
-    <div class="browse">
-      <div class="browse-head">
-        <div class="browse-title"><h2 id="pickerTitle">Add to <span id="pickerSide">you</span></h2>
-          <button class="icon-btn close" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-        </div>
-        <label class="search big"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="pickQ" type="search" placeholder="Search pets, eggs, vehicles..." autocomplete="off" spellcheck="false" aria-label="Search items"></label>
-        <div class="chips scroll" id="pickCats" role="group" aria-label="Category"></div>
-        <div class="pick-opts">
-          <label class="toggle"><input type="checkbox" id="pickBoth"><span class="sw" aria-hidden="true"></span><span>On both sites</span></label>
-          <label class="toggle"><input type="checkbox" id="pickKeep"><span class="sw" aria-hidden="true"></span><span>Keep open</span></label>
-          <span class="results" id="pickCount"></span>
-        </div>
-      </div>
-      <div class="grid-scroll" id="gridScroll" data-lenis-prevent>
-        <div class="grid" id="pickGrid" role="listbox" aria-label="Items"></div>
-        <div class="sentinel" id="pickSentinel" aria-hidden="true"></div>
-        <p class="empty" id="pickEmpty" hidden>Nothing matches. Try another category or spelling.</p>
-      </div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Pick an item">
+    <div class="pick-top">
+      <label class="search big"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="pickQ" type="search" placeholder="Search, like nfr owl" autocomplete="off" spellcheck="false" aria-label="Search items"></label>
+      <button class="pick-x" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-
+    <div class="chips" id="pickCats" role="group" aria-label="Category"></div>
+    <div class="grid-scroll" id="gridScroll">
+      <div class="grid" id="pickGrid" role="listbox" aria-label="Items"></div>
+      <div class="sentinel" id="pickSentinel" aria-hidden="true"></div>
+      <div class="empty" id="pickEmpty" hidden></div>
+    </div>
   </div>
 
   <div class="pop" id="pop" hidden>
     <div class="pop-scrim" data-pop-close></div>
-    <div class="card" id="popCard" role="dialog" aria-modal="true" aria-labelledby="popName" data-lenis-prevent></div>
+    <div class="card" id="popCard" role="dialog" aria-modal="true" aria-labelledby="popName"></div>
   </div>
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js" defer></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

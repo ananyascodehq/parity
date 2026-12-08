@@ -4,7 +4,8 @@ export const MAX_SLOTS = 18;
 export const TIERS = ['Normal', 'Neon', 'Mega neon'];
 export const TIER_SHORT = ['', 'Neon', 'Mega'];
 export const FLAGS = ['No potion', 'Fly', 'Ride', 'Fly + Ride'];
-export const FLAG_SHORT = ['', 'Fly', 'Ride', 'F+R'];
+/** "Neon Fly Ride", "Fly Ride", "No potion" */
+export const variantName = (t, f) => [TIER_SHORT[t], ['', 'Fly', 'Ride', 'Fly Ride'][f]].filter(Boolean).join(' ') || 'No potion';
 export const SRC = {
   a: { key: 'a', name: 'amvgg', url: 'https://amvgg.com' },
   e: { key: 'e', name: 'Elvebredd', url: 'https://elvebredd.com' },
@@ -23,6 +24,24 @@ export function loose(s) {
     .replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
 }
 
+/** Trade chat shorthand: "nfr owl", "owl mega" or "n candicorn" -> the words to look for, and the variant { t, f }.
+ *  v is null when no variant was typed. A real name wins, so "fly a pet" still finds the potion. */
+const SHORT = /^(np|neon|mega|fly|ride|[nm]?f?r?)$/;
+export function parseSearch(q) {
+  const toks = q.trim().split(/\s+/).map(loose).filter(Boolean), name = toks.join(' '), typed = [], all = [...toks];
+  while (toks.length > 1 && SHORT.test(toks[0])) typed.push(toks.shift());
+  while (toks.length > 1 && SHORT.test(toks[toks.length - 1])) typed.push(toks.pop());
+  if (!typed.length || DB.items.some(it => it.plain.startsWith(name))) return { toks: all, v: null };
+  const v = { t: 0, f: 0 };
+  for (const x of typed) {
+    if (x === 'np') continue;
+    if (x === 'fly') v.f |= 1; else if (x === 'ride') v.f |= 2; else if (x === 'neon') v.t = 1; else if (x === 'mega') v.t = 2;
+    else { if (x[0] === 'n') v.t = 1; if (x[0] === 'm') v.t = 2; if (x.includes('f')) v.f |= 1; if (x.includes('r')) v.f |= 2; }
+  }
+  return { toks, v };
+}
+export const matches = (it, toks) => toks.every(t => it.k.includes(t));
+
 export async function loadData() {
   const res = await fetch('data/combined.json', { cache: 'no-cache' });
   if (!res.ok) throw new Error('Could not load values (' + res.status + ')');
@@ -32,7 +51,9 @@ export async function loadData() {
   DB.byId = new Map();
   for (const it of DB.items) {
     it.k = loose(it.name);
+    it.hue = 'p' + [...it.id].reduce((n, c) => n + c.charCodeAt(0), 0) % 5; // the same pet has the same colour everywhere
     it.words = String(it.name).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+    it.plain = it.words.replace(/[^a-z0-9]+/g, ' ').trim();
     it.variants = it.cat === 'pet' || [it.a, it.e].some(b => b && (b.v[1].some(x => x != null) || b.v[2].some(x => x != null)
       || b.v[0].slice(1).some(x => x != null)));
     DB.byId.set(it.id, it);
@@ -105,7 +126,7 @@ export function round(n) { return Math.round(n * 10000) / 10000; }
 export function fmt(n) {
   if (n == null || Number.isNaN(n)) return '\u2014';
   const a = Math.abs(n);
-  const d = a >= 10000 ? 0 : a >= 1000 ? 1 : a >= 1 ? 2 : 3;
+  const d = a >= 10000 ? 0 : a >= 1000 ? 1 : a >= 100 ? 2 : 3;
   return n.toLocaleString('en-US', { maximumFractionDigits: d });
 }
 export function pct(n, d = 1) { return (Math.abs(n) * 100).toFixed(d).replace(/\.0$/, '') + '%'; }
@@ -139,3 +160,11 @@ export async function series(item, src, tier, flag) {
   }
   return pts;
 }
+
+// ---- item pictures ----
+const initial = it => (it.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase();
+const ph = it => `<span class="ph" aria-hidden="true">${esc(initial(it))}</span>`;
+export const imgTag = it => (it.img && it.img[0]
+  ? `<img src="${esc(it.img[0])}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-ph="${esc(initial(it))}">`
+  : ph(it));
+export const thumb = it => `<span class="thumb ${it.hue}">${imgTag(it)}</span>`;

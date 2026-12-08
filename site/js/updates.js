@@ -1,169 +1,150 @@
-// Updates tab: every item whose value changed in the recorded history, with a small graph per item.
-import { DB, loadHistory, conv, fmt, pct, esc, SRC, TIER_SHORT, FLAG_SHORT } from './data.js';
+// Updates tab: what changed on the chosen site, newest day first, with a small graph and the forecast for each item.
+import { DB, loadHistory, conv, fmt, pct, esc, variantName, thumb, parseSearch, matches, SRC } from './data.js';
+import { S, sites } from './state.js';
+import { loadLong, longHistory } from './forecast.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const DAY = 86400000;
-const PAGE = 48;
-let FC = {};
-const st = { src: 'all', pets: false, q: '', shown: PAGE, rows: null, pick: new Map(), today: null, days: [] };
+const PER_DAY = 6; // cards shown per day until it is opened, so several days fit on the page
+const GRAPH_DAYS = 60;
+const st = { days: null, fc: {}, long: false, pets: true, dir: 'all', sort: 'value', toks: [], v: null, open: new Set(), pick: new Map() };
 
-const dayMs = d => Date.parse(d + 'T00:00:00Z');
-const shiftDay = (d, n) => new Date(dayMs(d) + n * DAY).toISOString().slice(0, 10);
-const shortDate = d => new Date(dayMs(d)).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const variantLabel = (t, f) => (t === 0 && f === 0 ? 'No potion' : `${TIER_SHORT[t]} ${FLAG_SHORT[f] || 'No potion'}`.trim());
+const ms = d => Date.parse(d + 'T00:00:00Z');
+const dayName = d => new Date(ms(d)).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+const shortDate = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const dirOf = r => (r > 0 ? 'up' : 'down');
+const arrowPct = r => `${r > 0 ? '▲' : '▼'} ${pct(r)}`;
 
-/** One row per item + site, holding a series for every variant that changed. */
-function aggregate(days, today) {
-  const map = new Map();
-  for (const [date, file] of days) {
-    for (const [id, srcs] of Object.entries(file.changes)) {
-      const item = DB.byId.get(id);
-      if (!item) continue;
-      for (const [src, c] of Object.entries(srcs)) {
-        if (!SRC[src]) continue;
-        const key = id + '|' + src;
-        let row = map.get(key);
-        if (!row) map.set(key, row = { item, src, vars: new Map(), last: date });
-        row.last = date;
-        for (let t = 0; t < 3; t++) {
-          for (let f = 0; f < 4; f++) {
-            const from = c.from[t] && c.from[t][f], to = c.to[t] && c.to[t][f];
-            if (from === to) continue;
-            const k = t * 4 + f;
-            let v = row.vars.get(k);
-            if (!v) row.vars.set(k, v = { t, f, pts: [] });
-            if (!v.pts.length && from != null) v.pts.push({ d: shiftDay(date, -1), v: from });
-            if (to != null) v.pts.push({ d: date, v: to });
-          }
-        }
-      }
+/** Every variant that moved in one change, biggest move first. */
+function movesOf(c) {
+  const out = [];
+  for (let t = 0; t < 3; t++) {
+    for (let f = 0; f < 4; f++) {
+      const from = c.from[t] && c.from[t][f], to = c.to[t] && c.to[t][f];
+      if (from && to != null && from !== to) out.push({ t, f, from, to, r: (to - from) / from });
     }
   }
+  return out.sort((x, y) => Math.abs(y.r) - Math.abs(x.r));
+}
+/** The variant to show: the one tapped, else the one typed in the search, else the default pet type if it moved, else the biggest mover. */
+function chosen(moves, key) {
+  const t = S.defs.m ? 2 : S.defs.n ? 1 : 0, f = (S.defs.f ? 1 : 0) | (S.defs.r ? 2 : 0);
+  const same = v => v && moves.find(m => m.t === v.t && m.f === v.f);
+  return moves.find(m => `${m.t}|${m.f}` === st.pick.get(key)) || same(st.v) || moves.find(m => m.t === t && m.f === f) || moves[0];
+}
+
+function rowsOf(date, file) {
   const rows = [];
-  for (const row of map.values()) {
-    for (const [k, v] of row.vars) {
-      if (v.pts.length < 2) { row.vars.delete(k); continue; }
-      const end = v.pts[v.pts.length - 1];
-      if (end.d < today) v.pts.push({ d: today, v: end.v }); // hold the latest value up to today
-      const a = v.pts[0].v, b = end.v;
-      v.net = a ? (b - a) / a : 0;
+  for (const [id, srcs] of Object.entries(file.changes)) {
+    const it = DB.byId.get(id);
+    if (!it || (st.pets && it.cat !== 'pet') || !matches(it, st.toks)) continue;
+    for (const src of sites()) {
+      const moves = srcs[src] ? movesOf(srcs[src]) : [], key = `${date}|${src}|${id}`;
+      if (!moves.length || (st.v && !moves.some(m => m.t === st.v.t && m.f === st.v.f))) continue;
+      const m = chosen(moves, key);
+      if (st.dir === 'all' || st.dir === dirOf(m.r)) rows.push({ it, src, key, moves, m });
     }
-    if (row.vars.size) rows.push(row);
   }
-  rows.sort((x, y) => (y.last > x.last) - (y.last < x.last) || bestMove(y) - bestMove(x));
-  return rows;
-}
-const bestMove = row => Math.max(...[...row.vars.values()].map(v => Math.abs(v.net)));
-
-function chosen(row) {
-  const key = row.item.id + '|' + row.src;
-  const want = st.pick.get(key);
-  if (want != null && row.vars.has(want)) return row.vars.get(want);
-  return [...row.vars.values()].sort((a, b) => Math.abs(b.net) - Math.abs(a.net))[0];
+  const worth = x => x.m.to / DB.meta.units.frost[x.src]; // in Frost Dragons, so both sites sort together
+  return rows.sort(st.sort === 'value' ? (x, y) => worth(y) - worth(x) : (x, y) => Math.abs(y.m.r) - Math.abs(x.m.r));
 }
 
-function spark(v, src) {
-  const W = 190, H = 44, P = 5;
-  const xs = v.pts.map(p => dayMs(p.d)), ys = v.pts.map(p => conv(src, p.v));
-  const x0 = xs[0], x1 = xs[xs.length - 1] || x0 + 1;
-  const lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
-  const X = t => P + ((t - x0) / (x1 - x0 || 1)) * (W - 2 * P);
-  const Y = y => H - P - ((y - lo) / span) * (H - 2 * P);
-  const pts = v.pts.map((p, i) => [X(xs[i]), Y(ys[i])]);
-  // step the line: a value holds until the day it changes
-  let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
-  for (let i = 1; i < pts.length; i++) d += `L${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)}`;
-  const up = v.net >= 0, last = pts[pts.length - 1];
-  const dots = pts.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2" class="pt"/>`).join('');
-  const label = v.pts.map((p, i) => `${shortDate(p.d)}: ${fmt(ys[i])}`).join(', ');
-  return `<svg class="spark ${up ? 'up' : 'down'}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path d="${d}" fill="none"/>${dots}<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.4" class="end"/></svg>`;
+/** [{t, v}] oldest first: the value at the start of the graph, every change, and today.
+ *  Uses the long Elvebredd history once it has loaded, else every day since Parity started recording. */
+function seriesOf(id, t, f, src) {
+  const now = ms(DB.meta.date), full = src === 'e' && st.long && longHistory(id, `${t}|${f}`);
+  const start = full ? now - GRAPH_DAYS * DAY : ms(st.days[st.days.length - 1][0]);
+  let pts = [];
+  if (full) {
+    const before = full.filter(p => p.t <= start).pop() || full[0];
+    pts = [{ t: start, v: before.v }, ...full.filter(p => p.t > start)];
+  } else {
+    for (const [date, file] of [...st.days].reverse()) {
+      const c = file.changes[id] && file.changes[id][src];
+      const a = c && c.from[t] && c.from[t][f], b = c && c.to[t] && c.to[t][f];
+      if (b == null || a === b) continue;
+      if (!pts.length && a != null) pts.push({ t: start, v: a });
+      pts.push({ t: ms(date), v: b });
+    }
+  }
+  const last = pts[pts.length - 1];
+  const v = DB.byId.get(id)[src].v[t], cur = (v && v[f]) ?? (last && last.v); // the long history can be a day behind
+  if (last && (last.t < now || last.v !== cur)) pts.push({ t: Math.max(now, last.t), v: cur });
+  return pts;
+}
+/** A value holds until the day it changes, so the line stays flat and then moves within that day. */
+const held = pts => pts.flatMap((p, i) => (i && p.t - DAY > pts[i - 1].t ? [{ t: p.t - DAY, v: pts[i - 1].v }, p] : [p]));
+
+const forecastOf = (it, m) => (st.fc[it.id] || {})[`${m.t}|${m.f}`];
+
+function graph(it, m, src) {
+  const pts = seriesOf(it.id, m.t, m.f, src);
+  if (pts.length < 2) return '';
+  const W = 280, H = 64, P = 6, end = pts[pts.length - 1], given = src === 'e' && forecastOf(it, m);
+  const next = given ? [end, ...[1, 7, 30].map((d, i) => ({ t: end.t + d * DAY, v: given[i] }))] : [];
+  const all = [...pts, ...next], ys = all.map(p => p.v), lo = Math.min(...ys), hi = Math.max(...ys);
+  const x0 = pts[0].t, x1 = all[all.length - 1].t;
+  const X = p => (P + (p.t - x0) / (x1 - x0 || 1) * (W - 2 * P)).toFixed(1);
+  const Y = p => (H - P - (p.v - lo) / (hi - lo || 1) * (H - 2 * P)).toFixed(1);
+  const line = list => list.map((p, i) => `${i ? 'L' : 'M'}${X(p)} ${Y(p)}`).join('');
+  const flat = held(pts), dots = pts.length > 12 ? '' : pts.slice(1, -1).filter((p, i) => p.v !== pts[i].v).map(p => `<circle class="pt" cx="${X(p)}" cy="${Y(p)}" r="3"/>`).join('');
+  const label = `From ${fmt(conv(src, pts[0].v))} on ${shortDate(x0)} to ${fmt(conv(src, end.v))} on ${shortDate(end.t)}`;
+  return `<svg class="spark ${end.v >= pts[0].v ? 'up' : 'down'}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}"><title>${label}</title>`
+    + `<path class="area" d="${line(flat)}L${X(end)} ${H}L${X(pts[0])} ${H}Z"/><path class="line" d="${line(flat)}"/>${given ? `<path class="next" d="${line(next)}"/>` : ''}${dots}<circle cx="${X(end)}" cy="${Y(end)}" r="4"/></svg>`
+    + `<div class="spark-x"><span>${shortDate(x0)}</span><span>${given ? 'Forecast to ' : ''}${shortDate(x1)}</span></div>`;
 }
 
-/** Test forecast (tools/forecast.py, elvebredd values only). Absent = model expects no change. */
-function fcLine(row, v) {
-  if (row.src !== 'e') return '';
-  const p = FC[row.item.id] && FC[row.item.id][v.t + '|' + v.f];
-  const cur = v.pts[v.pts.length - 1].v;
-  const t = p ? p.map(x => fmt(conv('e', x))).join(' · ') : `${fmt(conv('e', cur))} (flat)`;
-  return `<div class="upd-fc" title="Experimental: tomorrow · 7 days · 30 days">Forecast ${t}</div>`;
+/** The forecast is made from Elvebredd values, so on amvgg only its direction means anything. */
+function forecastLine(it, m, src) {
+  const p = forecastOf(it, m), cur = it.e && it.e.v[m.t] && it.e.v[m.t][m.f];
+  if (!cur) return '';
+  if (!p) return `<p class="upd-fc">${src === 'e' ? 'Forecast' : 'Elvebredd forecast'}: no change expected</p>`;
+  const r = (p[2] - cur) / cur;
+  if (src === 'a') return `<p class="upd-fc">Elvebredd forecast: ${Math.abs(r) < .0005 ? 'no change expected' : `<b class="${dirOf(r)}">${arrowPct(r)}</b> in 30 days`}</p>`;
+  return `<dl class="upd-fc3">${['Tomorrow', '7 days', '30 days'].map((l, i) => `<div><dt>${l}</dt><dd class="${p[i] === cur ? '' : dirOf(p[i] - cur)}">${fmt(conv('e', p[i]))}</dd></div>`).join('')}</dl>`;
 }
 
-function cardHTML(row, imgTag) {
-  const v = chosen(row), it = row.item;
-  const first = v.pts[0], end = v.pts[v.pts.length - 1];
-  const a = conv(row.src, first.v), b = conv(row.src, end.v);
-  const all = [...row.vars.entries()].sort((x, y) => Math.abs(y[1].net) - Math.abs(x[1].net) || x[0] - y[0]);
-  const top = all.slice(0, 4);
-  if (!top.some(([, x]) => x === v)) top[3] = all.find(([, x]) => x === v);
-  const more = all.length - top.length;
-  const chips = all.length > 1
-    ? `<span class="vchips" role="group" aria-label="Changed variants">${top.map(([k, x]) =>
-      `<button type="button" class="vchip" data-k="${k}" aria-pressed="${x === v}">${esc(variantLabel(x.t, x.f))}</button>`).join('')}${more > 0 ? `<span class="vmore">+${more} more</span>` : ''}</span>` : '';
-  return `<article class="upd" data-key="${esc(it.id + '|' + row.src)}">
-    <div class="upd-top">
-      <span class="thumb">${imgTag(it)}</span>
-      <span class="nm"><b>${esc(it.name)}</b><small><i class="seg-dot ${row.src}"></i>${SRC[row.src].name} · ${esc(variantLabel(v.t, v.f))}</small></span>
-      <span class="delta ${v.net >= 0 ? 'up' : 'down'}"><b>${v.net >= 0 ? '▲' : '▼'} ${pct(v.net)}</b><span>${fmt(a)} → ${fmt(b)}</span></span>
-    </div>
-    ${fcLine(row, v)}
-    <div class="upd-graph">${spark(v, row.src)}<span class="upd-when">Updated ${shortDate(row.last)}</span></div>
-    ${chips}
-  </article>`;
+function cardHTML({ it, src, key, moves, m }) {
+  const chips = moves.length < 2 ? '' : `<div class="vchips" role="group" aria-label="Variants that changed">${[...moves].sort((x, y) => x.t - y.t || x.f - y.f).map(v => `<button type="button" data-v="${v.t}|${v.f}" aria-pressed="${v === m}">${variantName(v.t, v.f)}</button>`).join('')}</div>`;
+  return `<article class="upd" data-key="${esc(key)}"><button class="move" type="button" data-item="${esc(it.id)}" data-t="${m.t}" data-f="${m.f}">${thumb(it)}`
+    + `<span class="nm"><b>${esc(it.name)}</b><small>${S.src === 'c' ? `<i class="seg-dot ${src}"></i>${SRC[src].name}${it.variants ? ' · ' : ''}` : ''}${it.variants ? variantName(m.t, m.f) : ''}</small></span>`
+    + `<span class="delta ${dirOf(m.r)}"><b>${arrowPct(m.r)}</b><small>${fmt(conv(src, m.from))} → ${fmt(conv(src, m.to))}</small></span></button>`
+    + `${graph(it, m, src)}${forecastLine(it, m, src)}${chips}</article>`;
 }
 
-function visible() {
-  const q = st.q.trim().toLowerCase();
-  return st.rows.filter(r => (st.src === 'all' || r.src === st.src) && (!st.pets || r.item.cat === 'pet') && (!q || r.item.words.includes(q)));
-}
-
-let imgFn = () => '';
 export function renderUpdates() {
-  if (!st.rows) return;
-  const list = visible(), box = $('#updList');
-  $('#updCount').textContent = `${list.length.toLocaleString('en-US')} item${list.length === 1 ? '' : 's'} with a recorded change`;
-  if (!list.length) {
-    box.innerHTML = st.rows.length
-      ? '<div class="move-empty"><b>No matches.</b>Try another search or turn off a filter.</div>'
-      : '<div class="move-empty"><b>No changes recorded yet.</b>Parity checks both lists every day. Items whose value changes get a graph here.</div>';
-    $('#updMore').hidden = true;
-    return;
+  if (!st.days || $('#updates').hidden) return;
+  if (sites().includes('e') && !st.long) loadLong().then(() => { st.long = true; renderUpdates(); }, () => { /* the recorded days still draw a graph */ });
+  let html = '';
+  for (const [date, file] of st.days) {
+    const rows = rowsOf(date, file), show = st.open.has(date) ? rows : rows.slice(0, PER_DAY), more = rows.length - show.length;
+    if (show.length) html += `<section><h2 class="day">${esc(dayName(date))}<small>${rows.length} change${rows.length === 1 ? '' : 's'}</small></h2><div class="upds">${show.map(cardHTML).join('')}</div>${more ? `<button class="more" type="button" data-day="${date}">Show ${more} more from this day</button>` : ''}</section>`;
   }
-  box.innerHTML = list.slice(0, st.shown).map(r => cardHTML(r, imgFn)).join('');
-  $('#updMore').hidden = list.length <= st.shown;
+  $('#updList').innerHTML = html || (st.days.length
+    ? '<p class="empty">No changes match. Try another search, or turn off Pets only.</p>'
+    : '<p class="empty">No changes recorded yet. Parity checks both sites every day.</p>');
 }
 
-export async function initUpdates(imgTag) {
-  imgFn = imgTag;
-  const m = DB.meta;
-  st.today = m.date;
-  const checked = new Date(m.generated_at);
-  $('#updStamp').innerHTML = `<i class="live" aria-hidden="true"></i>Last updated <time datetime="${esc(m.generated_at)}">${esc(checked.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</time>`;
-
-  FC = await fetch('data/forecast.json').then(r => r.ok ? r.json() : {}).then(j => j.f || {}).catch(() => ({}));
-  const days = await loadHistory();
-  st.days = days;
-  st.rows = aggregate(days, st.today);
-  const since = days.length ? days[0][0] : null;
-  const lastChange = days.length ? days[days.length - 1][0] : null;
-  $('#updMeta').textContent = since
-    ? `Last value change ${shortDate(lastChange)} · tracking since ${shortDate(since)}. Only items that have moved appear here.`
-    : 'No value changes have been recorded yet.';
-  renderUpdates();
-
-  $('#updQ').addEventListener('input', e => { st.q = e.target.value; st.shown = PAGE; renderUpdates(); });
-  $('#updPets').addEventListener('change', e => { st.pets = e.target.checked; st.shown = PAGE; renderUpdates(); });
-  $('#updSrc').addEventListener('click', e => {
-    const b = e.target.closest('[data-src]'); if (!b) return;
-    st.src = b.dataset.src; st.shown = PAGE;
-    for (const x of $('#updSrc').querySelectorAll('.chip')) x.setAttribute('aria-pressed', String(x === b));
-    renderUpdates();
-  });
-  $('#updMore').addEventListener('click', () => { st.shown += PAGE; renderUpdates(); });
+export async function initUpdates(seg) {
+  const set = (k, v) => { st[k] = v; renderUpdates(); };
+  $('#updQ').addEventListener('input', e => { st.pick.clear(); Object.assign(st, parseSearch(e.target.value)); renderUpdates(); });
+  $('#updPets').addEventListener('change', e => set('pets', e.target.checked));
+  seg($('#updDir'), b => set('dir', b.dataset.dir));
+  seg($('#updSort'), b => set('sort', b.dataset.sort));
+  // swap only the tapped card, so nothing else on the page moves
   $('#updList').addEventListener('click', e => {
-    const b = e.target.closest('.vchip'); if (!b) return;
-    const key = b.closest('.upd').dataset.key;
-    st.pick.set(key, +b.dataset.k);
-    const row = st.rows.find(r => r.item.id + '|' + r.src === key);
-    b.closest('.upd').outerHTML = cardHTML(row, imgFn);
+    const day = e.target.closest('[data-day]');
+    if (day) { st.open.add(day.dataset.day); renderUpdates(); return; }
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    const card = b.closest('.upd'), key = card.dataset.key, [date, src, id] = key.split('|');
+    const scroll = b.parentElement.scrollLeft, v = b.dataset.v;
+    st.pick.set(key, v);
+    const moves = movesOf(st.days.find(([d]) => d === date)[1].changes[id][src]);
+    card.outerHTML = cardHTML({ it: DB.byId.get(id), src, key, moves, m: chosen(moves, key) });
+    const now = [...document.querySelectorAll('.upd')].find(x => x.dataset.key === key);
+    $('.vchips', now).scrollLeft = scroll; $(`[data-v="${v}"]`, now).focus({ preventScroll: true });
   });
+  const [days, fc] = await Promise.all([loadHistory(), fetch('data/forecast.json').then(r => (r.ok ? r.json() : {})).catch(() => ({}))]);
+  st.days = days.reverse(); st.fc = fc.f || {};
+  renderUpdates();
 }

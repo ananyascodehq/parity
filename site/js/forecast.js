@@ -1,23 +1,23 @@
 // Forecast tab: pick an item, see its history and the test forecast (tools/forecast.py, elvebredd values).
-import { DB, conv, fmt, pct, esc, TIER_SHORT, FLAG_SHORT } from './data.js';
+import { DB, conv, fmt, pct, esc, variantName, unitLabel, thumb, parseSearch, matches } from './data.js';
 
 const $ = (s, r = document) => r.querySelector(s);
-const DAY = 86400000, SHOW = 180; // days of history on the chart
+const DAY = 86400000;
+const RANGES = [['30 days', 30], ['3 months', 91], ['6 months', 182], ['1 year', 365], ['All time', Infinity]]; // days of history on the chart
 const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const KEY = /^(default|neon|mega) (no potion|fly ride|fly|ride)$/;
 const keyOf = l => { const m = KEY.exec(l); return m && `${['default', 'neon', 'mega'].indexOf(m[1])}|${['no potion', 'fly', 'ride', 'fly ride'].indexOf(m[2])}`; };
-const vname = k => { const [t, f] = k.split('|').map(Number); return t === 0 && f === 0 ? 'No potion' : `${TIER_SHORT[t]} ${FLAG_SHORT[f] || 'No potion'}`.trim(); };
+const vname = k => variantName(...k.split('|').map(Number));
 const dshort = ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-let imgFn = () => '';
-const S = { hist: null, fc: null, idx: new Map(), sel: null, key: null, ready: null };
+const S = { hist: null, fc: null, idx: new Map(), sel: null, key: null, ready: null, range: 91, now: 0, plot: null };
 
 function load() {
   return S.ready || (S.ready = Promise.all([
     fetch('data/history_raw.json').then(r => r.json()),
     fetch('data/forecast.json').then(r => r.json()),
   ]).then(([raw, fc]) => {
-    S.fc = fc;
+    S.fc = fc; S.now = Date.parse(raw[raw.length - 1].t);
     for (const b of raw) {
       const t = Date.parse(b.t);
       for (const [name, label, prev, next] of Object.values(b.c)) {
@@ -31,75 +31,198 @@ function load() {
   }));
 }
 
-function chart(pts, fc, now) {
-  const W = 640, H = 260, L = 46, R = 14, T = 14, B = 28;
-  const from = now - SHOW * DAY, end = now + 30 * DAY;
-  let h = pts.filter(p => p.t >= from);
-  const before = pts.filter(p => p.t < from).pop();
+/** The full Elvebredd history, shared with the graphs on Updates. A failed download is retried next time. */
+export const loadLong = () => load().catch(e => { S.ready = null; throw e; });
+export const longHistory = (id, key) => S.idx.get(id) && S.idx.get(id).get(key);
+
+/** Round axis values inside [lo, hi]: steps of 1, 2, 2.5 or 5 times a power of ten. */
+function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+  const out = [];
+  for (let i = Math.ceil(lo / step); i * step <= hi; i++) out.push(i * step);
+  return out;
+}
+
+/** How far this variant's value really moved over the past year, 8 times out of 10: [[days ahead, low, high]] from today's value.
+ *  Null with under 90 days to learn from, or if it never moves. */
+function usual(pts, now) {
+  const days = Math.floor((now - Math.max(pts[0].t, now - 365 * DAY)) / DAY), cur = pts[pts.length - 1].v;
+  if (days < 90) return null;
+  const v = [];
+  for (let i = 0, j = 0; i <= days; i++) {
+    const t = now - (days - i) * DAY;
+    while (pts[j + 1] && pts[j + 1].t <= t) j++;
+    v.push(pts[j].v);
+  }
+  const out = [1, 7, 14, 21, 30].map(d => {
+    const r = [];
+    for (let i = 0; i + d <= days; i++) if (v[i]) r.push(v[i + d] / v[i]);
+    r.sort((a, b) => a - b);
+    return [d, cur * r[Math.floor(r.length * .1)], cur * r[Math.floor(r.length * .9)]];
+  });
+  return out.some(([, a, b]) => b > a) ? out : null;
+}
+
+function chart(pts, fc, band, now, W) {
+  const small = W < 500, H = small ? 250 : 340, L = 48, R = 16, T = 26, B = 30;
+  const from = now - S.range * DAY, end = now + 30 * DAY;
+  const h = pts.filter(p => p.t >= from), before = pts.filter(p => p.t < from).pop();
   if (before) h.unshift({ t: from, v: before.v });
   const cur = pts[pts.length - 1].v;
   h.push({ t: now, v: cur });
   const f = [{ t: now, v: cur }, ...[1, 7, 30].map((d, i) => ({ t: now + d * DAY, v: fc[i] }))];
-  const ys = [...h, ...f].map(p => conv('e', p.v));
-  let lo = Math.min(...ys), hi = Math.max(...ys); if (lo === hi) { lo *= 0.95; hi = hi * 1.05 || 1; }
-  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const ys = [...h, ...f].map(p => p.v).concat(band ? band.flatMap(b => b.slice(1)) : []).map(v => conv('e', v));
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (lo === hi) { lo *= .95; hi = hi * 1.05 || 1; }
+  const pad = (hi - lo) * .08; lo = Math.max(0, lo - pad); hi += pad;
   const X = t => L + ((t - h[0].t) / (end - h[0].t)) * (W - L - R);
-  const Y = v => T + (1 - (conv('e', v) - lo) / (hi - lo)) * (H - T - B);
-  let d = `M${X(h[0].t).toFixed(1)} ${Y(h[0].v).toFixed(1)}`; // step line: a value holds until the next change
-  for (let i = 1; i < h.length; i++) d += `H${X(h[i].t).toFixed(1)}V${Y(h[i].v).toFixed(1)}`;
-  const fd = f.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`).join('');
-  const dots = f.slice(1).map(p => `<circle cx="${X(p.t).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="4" class="fc-dot"/>`).join('');
-  const grid = [lo + pad, (lo + hi) / 2, hi - pad].map(g => `<text x="${L - 6}" y="${(T + (1 - (g - lo) / (hi - lo)) * (H - T - B) + 4).toFixed(1)}" text-anchor="end" class="ax">${fmt(g)}</text>`).join('');
-  return `<svg class="fc-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Value history and forecast">${grid}
-    <line x1="${X(now).toFixed(1)}" x2="${X(now).toFixed(1)}" y1="${T}" y2="${H - B}" class="fc-now"/>
-    <path d="${d}" class="fc-hist" fill="none"/><path d="${fd}" class="fc-line" fill="none"/>${dots}
-    <circle cx="${X(now).toFixed(1)}" cy="${Y(cur).toFixed(1)}" r="4" class="fc-cur"/>
-    <text x="${L}" y="${H - 8}" class="ax">${dshort(h[0].t)}</text><text x="${X(now).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="ax">today</text><text x="${W - R}" y="${H - 8}" text-anchor="end" class="ax">${dshort(end)}</text></svg>`;
+  const Yc = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B), Y = v => Yc(conv('e', v));
+  const n = v => v.toFixed(1), at = (t, v) => `${n(X(t))} ${n(Y(v))}`;
+  S.plot = { pts: [...h, ...f.slice(1)], now, end, X, Y, L, R, W, H, i: h.length - 1, cur, band };
+
+  let d = `M${at(h[0].t, h[0].v)}`; // step line: a value holds until the next change
+  for (let i = 1; i < h.length; i++) d += `H${n(X(h[i].t))}V${n(Y(h[i].v))}`;
+  const grid = ticks(lo, hi, small ? 4 : 6).map(g => `<line class="fc-grid" x1="${L}" x2="${W - R}" y1="${n(Yc(g))}" y2="${n(Yc(g))}"/><text class="ax" x="${L - 8}" y="${n(Yc(g) + 4)}" text-anchor="end">${fmt(g)}</text>`).join('');
+  const span = end - h[0].t, count = small ? 3 : 5, long = span > 400 * DAY;
+  const dates = Array.from({ length: count }, (_, i) => h[0].t + span * i / (count - 1)).map((t, i) => `<text class="ax" x="${n(X(t))}" y="${H - 8}" text-anchor="${i ? (i === count - 1 ? 'end' : 'middle') : 'start'}">${new Date(t).toLocaleDateString(undefined, long ? { month: 'short', year: 'numeric', timeZone: 'UTC' } : { month: 'short', day: 'numeric', timeZone: 'UTC' })}</text>`).join('');
+  const range = band ? `<path class="fc-band" d="M${at(now, cur)}${band.map(([k, , b]) => `L${at(now + k * DAY, b)}`).join('')}${[...band].reverse().map(([k, a]) => `L${at(now + k * DAY, a)}`).join('')}Z"/>` : '';
+  const last = f[3], above = last.v >= cur;
+  return `<svg class="fc-chart" viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="Value history and forecast. Use the left and right arrow keys to read exact values.">
+    <rect class="fc-zone" x="${n(X(now))}" y="${T - 20}" width="${n(W - R - X(now))}" height="${H - T - B + 20}" rx="8"/>
+    ${grid}${dates}${W - R - X(now) > 84 ? `<text class="ax" x="${n((X(now) + W - R) / 2)}" y="${T - 5}" text-anchor="middle">Next 30 days</text>` : ''}
+    <path class="fc-area" d="${d}V${H - B}H${n(X(h[0].t))}Z"/>${range}
+    <path class="fc-hist" d="${d}"/><path class="fc-line" d="${f.map((p, i) => (i ? 'L' : 'M') + at(p.t, p.v)).join('')}"/>
+    ${f.slice(2).map(p => `<circle class="fc-dot" cx="${n(X(p.t))}" cy="${n(Y(p.v))}" r="4.5"/>`).join('')}<circle class="fc-cur" cx="${n(X(now))}" cy="${n(Y(cur))}" r="5.5"/>
+    <text class="fc-end" x="${W - R - 2}" y="${n(Y(last.v) + (above ? -11 : 21))}" text-anchor="end">${fmt(conv('e', last.v))}</text>
+    <g id="fcMark" class="fc-mark" visibility="hidden"><line y1="${T}" y2="${H - B}"/><circle r="6"/></g></svg>`;
+}
+
+/** "▲ 46% in 6 months, between 82 and 201" for the part of the history on the chart. */
+function summary() {
+  const { pts, now, cur } = S.plot, past = pts.filter(p => p.t <= now), first = past[0], r = first.v ? (cur - first.v) / first.v : 0, vs = past.map(p => p.v);
+  const label = RANGES.find(([, d]) => d === S.range)[0], whole = S.range !== Infinity && first.t <= now - S.range * DAY;
+  const lo = Math.min(...vs), hi = Math.max(...vs);
+  return `<b class="${r > 0 ? 'up' : r < 0 ? 'down' : ''}">${r ? (r > 0 ? '▲ ' : '▼ ') + pct(r) : 'No change'}</b> ${whole ? 'in ' + label : 'since ' + dshort(first.t)}${lo === hi ? '' : `, between ${fmt(conv('e', lo))} and ${fmt(conv('e', hi))}`}`;
+}
+
+/** Marks time t with value v on the chart and shows both in a small label beside it. */
+function mark(t, v) {
+  const p = S.plot, g = $('#fcMark'), x = p.X(t), y = p.Y(v), tip = $('#fcRead');
+  g.setAttribute('visibility', 'visible');
+  g.firstChild.setAttribute('x1', x); g.firstChild.setAttribute('x2', x);
+  g.lastChild.setAttribute('cx', x); g.lastChild.setAttribute('cy', y);
+  const ahead = t > p.now, r = p.cur ? (v - p.cur) / p.cur : 0, b = ahead && p.band && p.band.find(q => Math.abs(p.now + q[0] * DAY - t) < DAY / 2);
+  tip.innerHTML = `<b>${conv('e', v).toLocaleString('en-US', { maximumFractionDigits: 4 })}</b><span>${ahead ? 'Forecast for ' : ''}${dshort(t)}</span>`
+    + (ahead ? `<span>${r ? `${r > 0 ? '▲' : '▼'} ${pct(r)} from now` : 'No change from now'}</span>` : '')
+    + (b ? `<span>Usually ${fmt(conv('e', b[1]))} to ${fmt(conv('e', b[2]))}</span>` : '');
+  tip.hidden = false;
+  const w = tip.offsetWidth, k = tip.parentElement.clientWidth / p.W; // beside the line, never over the point
+  tip.style.left = `${x * k + 14 + w > p.W * k ? Math.max(0, x * k - 14 - w) : x * k + 14}px`;
+  tip.style.top = `${Math.max(0, Math.min(p.H * k - tip.offsetHeight - 34, y * k - tip.offsetHeight / 2))}px`;
+}
+function unmark() { $('#fcRead').hidden = true; $('#fcMark').setAttribute('visibility', 'hidden'); }
+
+function point(e) {
+  const svg = e.target.closest('.fc-chart'); if (!svg) return;
+  const p = S.plot, b = svg.getBoundingClientRect(), t0 = p.pts[0].t;
+  const x = (e.clientX - b.left) / b.width * p.W;
+  const t = Math.max(t0, Math.min(p.end, t0 + (x - p.L) / (p.W - p.L - p.R) * (p.end - t0)));
+  const near = p.pts.reduce((a, q, i) => Math.abs(q.t - t) < Math.abs(p.pts[a].t - t) ? i : a, 0);
+  // Past: the value held on that day. Future: only the forecast days exist, so snap to the nearest.
+  if (t > p.now) { p.i = near; mark(p.pts[near].t, p.pts[near].v); } else { p.i = p.pts.findLastIndex(q => q.t <= t); mark(t, p.pts[p.i].v); }
+}
+
+function arrow(e) {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!step || !e.target.closest('.fc-chart')) return;
+  e.preventDefault();
+  const p = S.plot; p.i = Math.max(0, Math.min(p.pts.length - 1, p.i + step));
+  mark(p.pts[p.i].t, p.pts[p.i].v);
 }
 
 function show() {
   const it = S.sel, vars = S.idx.get(it.id), box = $('#fcOut');
-  if (!vars) { box.innerHTML = '<div class="move-empty"><b>No history for this item.</b>It has no recorded Elvebredd value changes.</div>'; return; }
-  const keys = [...vars.keys()].sort((a, b) => vars.get(b).length - vars.get(a).length);
-  if (!vars.has(S.key)) S.key = keys.includes('0|0') ? '0|0' : keys[0];
+  if (!vars) { box.innerHTML = `<p class="empty">${esc(it.name)} has no recorded value changes on Elvebredd.</p>`; return; }
+  const keys = [...vars.keys()].sort();
+  if (!vars.has(S.key)) S.key = keys.includes('0|3') ? '0|3' : keys[0];
   const pts = vars.get(S.key), cur = pts[pts.length - 1].v;
   const asof = Date.parse(S.fc.asof + 'T00:00:00Z');
   const given = (S.fc.f[it.id] || {})[S.key];
-  const fc = given || [cur, cur, cur];
-  const rows = [['Tomorrow', 1], ['In 7 days', 7], ['In 30 days', 30]].map(([l, d], i) => {
+  const fc = given || [cur, cur, cur], band = usual(pts, S.now);
+  const unit = unitLabel('e') ? `<small class="u">${unitLabel('e')}</small>` : '';
+  const [t, fl] = S.key.split('|');
+  const next = [['Tomorrow', 1], ['In 7 days', 7], ['In 30 days', 30]].map(([l, d], i) => {
     const ch = cur ? (fc[i] - cur) / cur : 0;
-    return `<tr><td>${l}</td><td>${dshort(asof + d * DAY)}</td><td><b>${fmt(conv('e', fc[i]))}</b></td><td class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}">${ch ? (ch > 0 ? '▲ ' : '▼ ') + pct(Math.abs(ch)) : 'no change'}</td></tr>`;
+    return `<li><span>${l}</span><b>${fmt(conv('e', fc[i]))}</b><small class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}" title="${dshort(asof + d * DAY)}">${ch ? (ch > 0 ? '▲ ' : '▼ ') + pct(ch) : 'No change'}</small>${band ? `<small>Usually ${fmt(conv('e', band[[0, 1, 4][i]][1]))} to ${fmt(conv('e', band[[0, 1, 4][i]][2]))}</small>` : ''}</li>`;
   }).join('');
-  box.innerHTML = `<div class="fc-head"><span class="thumb">${imgFn(it)}</span><span class="nm"><b>${esc(it.name)}</b><small>Now ${fmt(conv('e', cur))} · ${pts.length - 1} recorded change${pts.length === 2 ? '' : 's'}</small></span></div>
-    <span class="vchips" role="group" aria-label="Variant">${keys.map(k => `<button type="button" class="vchip" data-k="${k}" aria-pressed="${k === S.key}">${esc(vname(k))}</button>`).join('')}</span>
-    ${chart(pts, fc, asof)}
-    <table class="fc-tbl"><tbody>${rows}</tbody></table>
-    <p class="block-note">${given ? 'The model expects a move.' : 'The model expects no change for this variant. Most items get this.'} Experimental: on a 14-day test it was only marginally better than guessing no change.</p>`;
+  box.innerHTML = `<div class="fc-head">${thumb(it)}<span class="nm"><b>${esc(it.name)}</b><small>${vname(S.key)} · ${dshort(S.now)}</small></span><span class="fc-val">${fmt(conv('e', cur))}${unit}</span></div>
+    ${keys.length > 1 ? `<div class="chips" role="group" aria-label="Variant">${keys.map(k => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === S.key}">${esc(vname(k))}</button>`).join('')}</div>` : ''}
+    <div class="fc-bar"><p class="fc-sum" id="fcSum"></p>
+    <span class="ranges" role="group" aria-label="How far back">${RANGES.map(([l, d]) => `<button type="button" data-r="${d}" aria-pressed="${d === S.range}">${l}</button>`).join('')}</span></div>
+    <div class="fc-plot">${chart(pts, fc, band, S.now, Math.max(280, box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) * 2))}<output class="fc-read" id="fcRead" hidden></output></div>
+    <ul class="fc-key"><li><i class="k-hist"></i>Value</li><li><i class="k-line"></i>Forecast</li>${band ? '<li><i class="k-band"></i>Usual range: where it landed 8 times out of 10 in the past year</li>' : ''}</ul>
+    <ul class="fc-next" aria-label="Forecast">${next}</ul>
+    <button class="more" type="button" data-item="${esc(it.id)}" data-t="${t}" data-f="${fl}">Add to a trade</button>`;
+  $('#fcSum').innerHTML = summary();
 }
 
-function pick(it) { S.sel = it; S.key = Object.keys(S.fc.f[it.id] || {}).find(k => (S.idx.get(it.id) || new Map()).has(k)) || null; $('#fcQ').value = it.name; $('#fcRes').hidden = true; show(); }
+function pick(it, key) {
+  const vars = S.idx.get(it.id) || new Map();
+  S.sel = it; S.key = vars.has(key) ? key : null; // show() falls back to Fly Ride
+  $('#fcQ').value = ''; $('#fcRes').hidden = true; show();
+}
 
 function results(q) {
-  q = q.trim().toLowerCase();
-  const list = q ? DB.items.filter(i => i.words.includes(q) && S.idx.has(i.id)).slice(0, 8) : [];
+  const { toks, v } = parseSearch(q), name = toks.join(' '), key = v ? `${v.t}|${v.f}` : '';
+  const rank = i => (i.plain === name ? 4 : 0) + (i.plain.startsWith(name) ? 2 : 0) + (i.cat === 'pet' ? 1 : 0);
+  const list = toks.length ? DB.items.filter(i => matches(i, toks) && S.idx.has(i.id) && (!v || S.idx.get(i.id).has(key))).sort((x, y) => rank(y) - rank(x)).slice(0, 6) : [];
   const box = $('#fcRes');
-  box.innerHTML = list.map(i => `<button type="button" data-id="${esc(i.id)}"><span class="thumb">${imgFn(i)}</span>${esc(i.name)}</button>`).join('') || (q ? '<p class="block-note">No match.</p>' : '');
+  box.innerHTML = list.map(i => `<button type="button" data-id="${esc(i.id)}" data-key="${key}">${thumb(i)}${esc(i.name)}${v ? ' \u00B7 ' + vname(key) : ''}</button>`).join('') || (toks.length ? '<p>No pet with recorded changes matches that.</p>' : '');
   box.hidden = !box.innerHTML;
 }
 
-export async function initForecast(imgTag) {
-  imgFn = imgTag;
+export function initForecast() {
   $('#fcQ').addEventListener('input', e => results(e.target.value));
-  $('#fcRes').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(DB.byId.get(b.dataset.id)); });
-  $('#fcOut').addEventListener('click', e => { const b = e.target.closest('.vchip'); if (b) { S.key = b.dataset.k; show(); } });
-  $('#fcPicks').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(DB.byId.get(b.dataset.id)); });
+  $('#fcRes').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(DB.byId.get(b.dataset.id), b.dataset.key); });
+  $('#fcOut').addEventListener('click', e => { const b = e.target.closest('[data-r], [data-k]'); if (!b) return;
+    if (b.dataset.r) S.range = Number(b.dataset.r); else S.key = b.dataset.k;
+    show();
+    $(b.dataset.r ? `#fcOut [data-r="${b.dataset.r}"]` : `#fcOut [data-k="${b.dataset.k}"]`).focus({ preventScroll: true }); // show() replaced the button
+  });
+  for (const ev of ['pointerdown', 'pointermove']) $('#fcOut').addEventListener(ev, point);
+  $('#fcOut').addEventListener('keydown', arrow);
+  $('#fcOut').addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && e.target.closest('.fc-chart') && !(e.relatedTarget && e.relatedTarget.closest('.fc-plot'))) unmark(); });
+  $('#fcOut').addEventListener('focusout', e => { if (e.target.matches('.fc-chart')) unmark(); });
+  $('#fcQ').addEventListener('keydown', e => {
+    const first = $('#fcRes button');
+    if (e.key === 'Enter' && first) first.click();
+    if (e.key === 'Escape') { e.target.value = ''; results(''); }
+  });
+  $('#fcPicks').addEventListener('click', e => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    pick(DB.byId.get(b.dataset.id), b.dataset.key);
+    $('#fcOut').scrollIntoView({ block: 'nearest' });
+  });
+  let w = innerWidth;
+  addEventListener('resize', () => { if (innerWidth !== w && S.sel && !$('#forecast').hidden) { w = innerWidth; show(); } });
 }
 
-/** Called the first time the tab opens: loads the data and lists the items the model expects to move. */
-export async function openForecast() {
-  await load();
-  const ids = Object.keys(S.fc.f).filter(id => DB.byId.has(id)).slice(0, 14);
-  $('#fcPicks').innerHTML = ids.map(id => `<button type="button" class="chip" data-id="${esc(id)}">${esc(DB.byId.get(id).name)}</button>`).join('');
-  $('#fcMeta').textContent = `Elvebredd values · forecast made ${S.fc.asof}`;
-  if (!S.sel && ids.length) pick(DB.byId.get(ids[0]));
+/** Lists what the model expects to move and shows one pet: the one asked for, the last one, or the first on the list. */
+export async function openForecast(id, key) {
+  try { await loadLong(); } catch (e) {
+    $('#fcOut').innerHTML = '<p class="empty">Could not load the history. Check your connection and open this page again.</p>';
+    return;
+  }
+  // say how good it really is, from the test results that come with every forecast
+  const good = Object.values(S.fc.metrics || {}).filter(m => m.model_mae < m.naive_mae * .98).length;
+  $('#fcSub').textContent = `An experiment using Elvebredd values. In testing it was ${good === 3 ? 'only slightly better than' : good ? 'about as good as' : 'no better than'} guessing that nothing changes, so don't trade on it alone.`;
+  const picks = Object.entries(S.fc.f).filter(([i]) => DB.byId.has(i) && S.idx.has(i)).map(([i, vars]) => {
+    const all = Object.entries(vars).filter(([k]) => S.idx.get(i).has(k)).map(([k, fc]) => { const p = S.idx.get(i).get(k), cur = p[p.length - 1].v; return { i, k, r: cur ? (fc[2] - cur) / cur : 0 }; });
+    return all.sort((x, y) => Math.abs(y.r) - Math.abs(x.r))[0];
+  }).filter(p => p && Math.abs(p.r) >= 0.001).slice(0, 8);
+  $('#fcSide').hidden = !picks.length;
+  $('#fcPicks').innerHTML = picks.map(p => { const it = DB.byId.get(p.i); return `<button type="button" class="move" data-id="${esc(p.i)}" data-key="${p.k}">${thumb(it)}<span class="nm"><b>${esc(it.name)}</b><small>${vname(p.k)}</small></span><span class="delta ${p.r > 0 ? 'up' : 'down'}"><b>${p.r > 0 ? '▲' : '▼'} ${pct(p.r)}</b></span></button>`; }).join('');
+  if (id) pick(DB.byId.get(id), key);
+  else if (S.sel) show(); // units may have changed on another tab
+  else if (picks.length) pick(DB.byId.get(picks[0].i), picks[0].k);
 }
