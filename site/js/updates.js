@@ -84,8 +84,8 @@ function fcLine(row, v) {
   if (row.src !== 'e') return '';
   const p = FC[row.item.id] && FC[row.item.id][v.t + '|' + v.f];
   const cur = v.pts[v.pts.length - 1].v;
-  const t = p ? p.map(x => fmt(conv('e', x))).join(' · ') : `${fmt(conv('e', cur))} (flat)`;
-  return `<div class="upd-fc" title="Experimental: tomorrow · 7 days · 30 days">Forecast ${t}</div>`;
+  const t = p ? p.map(x => fmt(conv('e', x))).join(' Â· ') : `${fmt(conv('e', cur))} (flat)`;
+  return `<div class="upd-fc" title="Experimental: tomorrow Â· 7 days Â· 30 days">Forecast ${t}</div>`;
 }
 
 function cardHTML(row, imgTag) {
