@@ -6,11 +6,12 @@
 <title>Parity - Adopt Me trade calculator</title>
 <meta name="description" content="See if an Adopt Me trade is a win, fair or a loss, using amvgg or Elvebredd values. Values refresh daily.">
 <meta name="theme-color" content="#F5FAFF">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23141413'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23D97757'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 0 104 104'%3E%3Cpath d='M42 4C22 4 5 34 5 62c0 23 16 38 37 38s37-15 37-38C79 34 62 4 42 4z' fill='%23FFF3D6'/%3E%3Cpath d='M79 62c0 23-16 38-37 38S5 85 5 62c0-3 0-6 .5-9C8 74 22 86 42 86s34-12 36.500-33c.5 3 .5 6 .5 9z' fill='%23F6DDAE'/%3E%3Ccircle cx='30' cy='36' r='8' fill='%23FF8A5B'/%3E%3Ccircle cx='57' cy='50' r='10' fill='%2358BDFF'/%3E%3Ccircle cx='26' cy='66' r='7' fill='%23FF7FB2'/%3E%3Ccircle cx='50' cy='79' r='6' fill='%238BDD6C'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400..600&family=Geist:wght@400..650&display=swap">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/fun.css">
 <script>
   /* set theme before first paint to avoid a flash */
   (function () {
@@ -23,10 +24,11 @@
 </script>
 </head>
 <body>
+<div class="world" aria-hidden="true"><svg class="stars" viewBox="0 0 1000 400" preserveAspectRatio="xMidYMid slice"><circle cx="336" cy="82" r="1.6"/><circle cx="671" cy="29" r="1.2"/><circle cx="845" cy="279" r="1.2"/><circle cx="379" cy="303" r="1.2"/><circle cx="936" cy="264" r="1.2"/><circle cx="43" cy="49" r="1.6"/><circle cx="433" cy="40" r="1.2"/><circle cx="97" cy="287" r="1.6"/><circle cx="65" cy="294" r="1.2"/><circle cx="975" cy="119" r="2.2"/><circle cx="647" cy="303" r="1.2"/><circle cx="595" cy="304" r="1.6"/><circle cx="55" cy="118" r="1.2"/><circle cx="575" cy="73" r="1.6"/><circle cx="434" cy="78" r="2.2"/><circle cx="125" cy="297" r="1.6"/><circle cx="578" cy="354" r="1.2"/><circle cx="110" cy="302" r="2.2"/><circle cx="659" cy="101" r="1.6"/><circle cx="104" cy="285" r="2.2"/><circle cx="69" cy="293" r="1.2"/><circle cx="638" cy="110" r="1.6"/><circle cx="701" cy="277" r="1.6"/><circle cx="800" cy="165" r="1.6"/><circle cx="604" cy="237" r="1.6"/><circle cx="311" cy="132" r="1.2"/><circle cx="720" cy="129" r="1.2"/><circle cx="593" cy="158" r="2.2"/><circle cx="511" cy="180" r="2.2"/><circle cx="464" cy="152" r="2.2"/><circle cx="79" cy="65" r="2.2"/><circle cx="433" cy="89" r="1.6"/><circle cx="160" cy="255" r="1.6"/><circle cx="45" cy="347" r="1.2"/><circle cx="787" cy="290" r="2.2"/><circle cx="813" cy="165" r="1.6"/><circle cx="716" cy="184" r="2.2"/><circle cx="513" cy="301" r="1.6"/><circle cx="75" cy="52" r="1.6"/><circle cx="490" cy="361" r="2.2"/><circle cx="71" cy="36" r="2.2"/><circle cx="723" cy="163" r="2.2"/><circle cx="596" cy="353" r="1.6"/><circle cx="296" cy="371" r="1.6"/><circle cx="913" cy="347" r="1.6"/><circle cx="28" cy="241" r="1.6"/></svg><div class="orb"></div><svg class="cloud" style="top:9%;--t:110s;--w:-20s;--x:4%;scale:1" viewBox="0 0 170 76"><path d="M38 70a24 24 0 01-2-48 34 34 0 0164-8 27 27 0 0140 18 20 20 0 01-4 38z"/></svg><svg class="cloud" style="top:24%;--t:150s;--w:-95s;--x:78%;scale:0.7" viewBox="0 0 170 76"><path d="M38 70a24 24 0 01-2-48 34 34 0 0164-8 27 27 0 0140 18 20 20 0 01-4 38z"/></svg><svg class="cloud" style="top:46%;--t:130s;--w:-60s;--x:-3%;scale:1.2" viewBox="0 0 170 76"><path d="M38 70a24 24 0 01-2-48 34 34 0 0164-8 27 27 0 0140 18 20 20 0 01-4 38z"/></svg><svg class="cloud" style="top:64%;--t:170s;--w:-10s;--x:86%;scale:0.85" viewBox="0 0 170 76"><path d="M38 70a24 24 0 01-2-48 34 34 0 0164-8 27 27 0 0140 18 20 20 0 01-4 38z"/></svg></div>
 <a class="skip" href="#top">Skip to the page</a>
 
 <header class="nav" id="nav">
-  <a class="brand" href="#top" aria-label="Parity, go to the calculator"><span class="brand-dot" aria-hidden="true"></span><span>Parity</span></a>
+  <a class="brand" href="#top" aria-label="Parity, go to the calculator"><svg class="" viewBox="0 0 84 104" aria-hidden="true"><path d="M42 4C22 4 5 34 5 62c0 23 16 38 37 38s37-15 37-38C79 34 62 4 42 4z" fill="#FFF3D6"/><path d="M79 62c0 23-16 38-37 38S5 85 5 62c0-3 0-6 .5-9C8 74 22 86 42 86s34-12 36.500-33c.5 3 .5 6 .5 9z" fill="#F6DDAE"/><circle cx="30" cy="36" r="8" fill="#FF8A5B"/><circle cx="57" cy="50" r="10" fill="#58BDFF"/><circle cx="26" cy="66" r="7" fill="#FF7FB2"/><circle cx="50" cy="79" r="6" fill="#8BDD6C"/></svg><span>Parity</span></a>
 
   <div class="views" id="views" role="group" aria-label="Page">
     <button type="button" data-view="calc" aria-pressed="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>Calculator</span></button>
@@ -82,6 +84,14 @@
         <label class="toggle"><input type="checkbox" id="demandToggle" checked aria-label="Show demand"><span class="sw" aria-hidden="true"></span></label>
       </div>
       <div class="s-group s-row">
+        <span class="s-title">Fun effects</span>
+        <label class="toggle"><input type="checkbox" id="funToggle" aria-label="Fun effects"><span class="sw" aria-hidden="true"></span></label>
+      </div>
+      <div class="s-group s-row">
+        <span class="s-title">Sounds</span>
+        <label class="toggle"><input type="checkbox" id="soundToggle" aria-label="Sounds"><span class="sw" aria-hidden="true"></span></label>
+      </div>
+      <div class="s-group s-row">
         <span class="s-title">Dark theme</span>
         <label class="toggle"><input type="checkbox" id="themeToggle" aria-label="Dark theme"><span class="sw" aria-hidden="true"></span></label>
       </div>
@@ -93,10 +103,9 @@
   <section class="wrap stage-wrap" id="calc" aria-label="Trade calculator">
     <div class="stage" id="stage">
       <div class="result">
-        <div class="confetti" id="confetti" aria-hidden="true"></div>
         <div class="peek" data-pets="owl parrot" aria-hidden="true"></div>
         <button class="stage-act" id="swapBtn" type="button" aria-label="Swap the two sides" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>Swap</span></button>
-        <div aria-live="polite"><h1 id="word">Loading values</h1><p id="diff"></p><div class="vs" id="vs" hidden></div></div>
+        <div aria-live="polite"><svg class="hatching" viewBox="0 0 84 104" aria-hidden="true"><path d="M42 4C22 4 5 34 5 62c0 23 16 38 37 38s37-15 37-38C79 34 62 4 42 4z" fill="#FFF3D6"/><path d="M79 62c0 23-16 38-37 38S5 85 5 62c0-3 0-6 .5-9C8 74 22 86 42 86s34-12 36.500-33c.5 3 .5 6 .5 9z" fill="#F6DDAE"/><circle cx="30" cy="36" r="8" fill="#FF8A5B"/><circle cx="57" cy="50" r="10" fill="#58BDFF"/><circle cx="26" cy="66" r="7" fill="#FF7FB2"/><circle cx="50" cy="79" r="6" fill="#8BDD6C"/></svg><h1 id="word">Hatching today's values</h1><p id="diff"></p><div class="vs" id="vs" hidden></div></div>
         <button class="stage-act" id="clearBtn" type="button" aria-label="Clear the trade" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Clear</span></button>
       </div>
       <div class="board">
@@ -168,7 +177,7 @@
   </section>
 
   <section class="wrap page" id="forecast" aria-labelledby="fcTitle" hidden>
-    <header class="page-head"><div><h1 id="fcTitle">Forecast</h1><p id="fcSub">An experiment using Elvebredd values.</p></div><div class="peek" data-pets="balloon-unicorn giant-panda evil-unicorn" aria-hidden="true"></div></header>
+    <header class="page-head"><div><h1 id="fcTitle">Forecast</h1><p id="fcSub">A computer's guess at where Elvebredd values go next.</p></div><div class="peek" data-pets="balloon-unicorn giant-panda evil-unicorn" aria-hidden="true"></div></header>
     <div class="controls fc-find">
       <label class="search big"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="fcQ" type="search" placeholder="Search, like nfr owl" autocomplete="off" spellcheck="false" aria-label="Search for a pet"></label>
       <div class="fc-res" id="fcRes" hidden></div>
@@ -181,10 +190,15 @@
 
 </main>
 
+<div class="meadow">
+  <div aria-hidden="true"><svg class="hills" viewBox="0 0 1200 190" preserveAspectRatio="none"><path class="far" d="M0 96C160 40 330 60 500 92s330 34 470-8 190-24 230-10v116H0z"/><path class="near" d="M0 138c180-34 360-26 560-6s420 22 640-14v72H0z"/></svg><svg class="town" style="left:3%" viewBox="0 0 250 120"><g transform="translate(0 14.399999999999991) scale(1.1)"><rect class="trunk" x="21" y="56" width="10" height="42" rx="4"/><circle class="leaf" cx="26" cy="30" r="26"/><circle class="leaf" cx="10" cy="46" r="17"/><circle class="leaf" cx="42" cy="46" r="17"/></g><g transform="translate(62 24)"><rect x="8" y="40" width="74" height="56" rx="8" fill="#FFF6E4"/><path d="M45 2L0 42a5 5 0 003 9h84a5 5 0 003-9z" fill="#FF7F6B"/><rect x="36" y="64" width="20" height="32" rx="10" fill="#8A5A3B"/><circle cx="50" cy="81" r="2" fill="#FFE45C"/><rect x="15" y="60" width="15" height="15" rx="4" fill="#BFE9FF"/><rect x="62" y="60" width="15" height="15" rx="4" fill="#BFE9FF"/></g><g transform="translate(160 43.19999999999999) scale(0.8)"><rect class="trunk" x="21" y="56" width="10" height="42" rx="4"/><circle class="leaf" cx="26" cy="30" r="26"/><circle class="leaf" cx="10" cy="46" r="17"/><circle class="leaf" cx="42" cy="46" r="17"/></g></svg><svg class="town" style="right:4%" viewBox="0 0 270 120"><g transform="translate(0 38.400000000000006) scale(0.85)"><rect class="trunk" x="21" y="56" width="10" height="42" rx="4"/><circle class="leaf" cx="26" cy="30" r="26"/><circle class="leaf" cx="10" cy="46" r="17"/><circle class="leaf" cx="42" cy="46" r="17"/></g><g transform="translate(56 24)"><rect x="8" y="40" width="74" height="56" rx="8" fill="#FFE7F1"/><path d="M45 2L0 42a5 5 0 003 9h84a5 5 0 003-9z" fill="#6FB7FF"/><rect x="36" y="64" width="20" height="32" rx="10" fill="#8A5A3B"/><circle cx="50" cy="81" r="2" fill="#FFE45C"/><rect x="15" y="60" width="15" height="15" rx="4" fill="#BFE9FF"/><rect x="62" y="60" width="15" height="15" rx="4" fill="#BFE9FF"/></g><g transform="translate(146 24)"><rect x="8" y="40" width="74" height="56" rx="8" fill="#FFF6D0"/><path d="M45 2L0 42a5 5 0 003 9h84a5 5 0 003-9z" fill="#A78BFA"/><rect x="36" y="64" width="20" height="32" rx="10" fill="#8A5A3B"/><circle cx="50" cy="81" r="2" fill="#FFE45C"/><rect x="15" y="60" width="15" height="15" rx="4" fill="#BFE9FF"/><rect x="62" y="60" width="15" height="15" rx="4" fill="#BFE9FF"/></g><g transform="translate(220 52.80000000000001) scale(0.7)"><rect class="trunk" x="21" y="56" width="10" height="42" rx="4"/><circle class="leaf" cx="26" cy="30" r="26"/><circle class="leaf" cx="10" cy="46" r="17"/><circle class="leaf" cx="42" cy="46" r="17"/></g></svg><div class="parade" id="parade"></div></div>
+  <div class="egg-spot"><span class="egg-say" aria-hidden="true">Tap me!</span><button class="egg" id="egg" type="button" data-crack="0" aria-label="Hatch a surprise pet"><svg class="" viewBox="0 0 84 104" aria-hidden="true"><path d="M42 4C22 4 5 34 5 62c0 23 16 38 37 38s37-15 37-38C79 34 62 4 42 4z" fill="#FFF3D6"/><path d="M79 62c0 23-16 38-37 38S5 85 5 62c0-3 0-6 .5-9C8 74 22 86 42 86s34-12 36.500-33c.5 3 .5 6 .5 9z" fill="#F6DDAE"/><circle cx="30" cy="36" r="8" fill="#FF8A5B"/><circle cx="57" cy="50" r="10" fill="#58BDFF"/><circle cx="26" cy="66" r="7" fill="#FF7FB2"/><circle cx="50" cy="79" r="6" fill="#8BDD6C"/><path class="crack c1" d="M40 24l7 9-9 7 8 8"/><path class="crack c2" d="M46 48l-11 6 9 8-10 8"/><path class="crack c3" d="M8 56l10 5 8-8 9 9 10-9 10 9 9-8 12 4"/></svg></button></div>
+</div>
+
 <footer class="foot">
   <div class="wrap foot-inner">
     <div>
-      <div class="brand small"><span class="brand-dot" aria-hidden="true"></span><span>Parity</span></div>
+      <div class="brand small"><svg class="" viewBox="0 0 84 104" aria-hidden="true"><path d="M42 4C22 4 5 34 5 62c0 23 16 38 37 38s37-15 37-38C79 34 62 4 42 4z" fill="#FFF3D6"/><path d="M79 62c0 23-16 38-37 38S5 85 5 62c0-3 0-6 .5-9C8 74 22 86 42 86s34-12 36.500-33c.5 3 .5 6 .5 9z" fill="#F6DDAE"/><circle cx="30" cy="36" r="8" fill="#FF8A5B"/><circle cx="57" cy="50" r="10" fill="#58BDFF"/><circle cx="26" cy="66" r="7" fill="#FF7FB2"/><circle cx="50" cy="79" r="6" fill="#8BDD6C"/></svg><span>Parity</span></div>
       <p class="fine">Values come from <a href="https://amvgg.com" target="_blank" rel="noopener">amvgg.com</a> and <a href="https://elvebredd.com" target="_blank" rel="noopener">elvebredd.com</a> and belong to their publishers. Parity is an independent comparison tool and is not affiliated with Adopt Me, Uplift Games, amvgg or Elvebredd. Item images are from amvgg.</p>
     </div>
     <p class="fine keys"><kbd>/</kbd> search &nbsp; <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> switch site &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</p>
@@ -212,6 +226,7 @@
   </div>
 </div>
 
+<div id="fx" aria-hidden="true"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script type="module" src="js/app.js"></script>

@@ -7,10 +7,10 @@ import {
 } from './state.js';
 import { initUpdates, renderUpdates } from './updates.js';
 import { initForecast, openForecast } from './forecast.js';
+import { initFun, parade, react, sound, splash } from './fun.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const other = side => (side === 'you' ? 'them' : 'you');
 const sideWord = side => (side === 'you' ? 'you' : 'them');
@@ -149,19 +149,6 @@ function judge(k) {
   if (Math.abs(diff) <= S.fair * Math.max(give, get)) return { state: 'fair', word: 'Fair', text: diff ? `Only ${gap} apart` : 'Exactly even' };
   return diff > 0 ? { state: 'win', word: 'Win', text: `You're up ${gap}` } : { state: 'loss', word: 'Lose', text: `You're down ${gap}` };
 }
-/* a short burst behind a new win; it never covers the numbers or blocks a tap */
-function confetti() {
-  if (reduce) return;
-  const box = $('#confetti'), colors = ['#FFC93C', '#FF8A5B', '#8FD0FF', '#FF9CC2', '#B6F23A'];
-  for (let i = 0; i < 36; i++) {
-    const s = document.createElement('i'), a = Math.random() * Math.PI * 2, d = 90 + Math.random() * 260;
-    s.style.background = colors[i % 5];
-    box.append(s);
-    s.animate([{ transform: 'translate(0, 0) scale(.4)' }, { transform: `translate(${Math.cos(a) * d}px, ${Math.sin(a) * d * .35 - 20}px) rotate(${a * 180}deg)`, opacity: 1, offset: .6 },
-      { transform: `translate(${Math.cos(a) * d * 1.1}px, ${Math.sin(a) * d * .35 + 60}px) rotate(${a * 320}deg)`, opacity: 0 }],
-    { duration: 900 + Math.random() * 500, easing: 'cubic-bezier(.16, 1, .3, 1)' }).onfinish = () => s.remove();
-  }
-}
 let lastState = null;
 function renderResult() {
   const ready = S.you.length && S.them.length, cmp = S.src === 'c' && ready, js = sites().map(judge);
@@ -173,12 +160,13 @@ function renderResult() {
     else if (a.state && e.state) j = a.state === e.state ? { state: a.state, word: word[a.state] } : { state: '', word: 'The sites disagree' };
     else j = { state: '', word: known < 0 ? 'Some items have no value' : `Only ${SRC[sites()[known]].name} has every value` };
   }
-  if (j.state === 'win' && lastState != null && lastState !== 'win') confetti();
+  const changed = lastState != null && lastState !== j.state;
   lastState = j.state;
   $('#stage').className = `stage ${S.you.length || S.them.length ? j.state : 'blank'}${cmp ? ' cmp' : ''}`;
   $('#word').textContent = j.word;
   $('#diff').textContent = j.text || '';
   $('#vs').hidden = !cmp;
+  if (changed) react(j.state);
   $('#vs').innerHTML = cmp ? js.map((x, i) => `<div class="${x.state || 'unknown'}"><small>${SRC[sites()[i]].name}</small><b>${x.state ? x.word : 'No value'}</b><span>${x.state ? x.text : `for ${esc(x.missing)}`}</span></div>`).join('') : '';
 }
 
@@ -190,7 +178,7 @@ function refreshTools() {
   $('#exampleBtn').hidden = !empty;
 }
 
-function renderTrade() { document.body.dataset.src = S.src; renderSide('you'); renderSide('them'); renderResult(); refreshTools(); }
+function renderTrade() { document.body.dataset.src = S.src; renderSide('you'); renderSide('them'); renderResult(); refreshTools(); parade(); }
 
 function initTrade() {
   $('#stage').addEventListener('click', e => {
@@ -346,6 +334,7 @@ function togglePop(k) {
   else P.tier = P.tier === 2 ? 0 : 2;
   fixFlag(it);
   updatePop();
+  if (tgState(it, k).on) splash(k, $('#popImg'));
 }
 
 function updatePop() {
@@ -356,7 +345,7 @@ function updatePop() {
     return p == null ? `<span class="none">Not on ${SRC[k].name}</span>` : fmt(p) + unitHTML(k) + (m ? arrow(m) : '');
   };
   $('#popVals').innerHTML = perSite(val);
-  $('#popImg').className = `pop-pic ${it.hue} t${P.tier}`;
+  $('#popImg').className = `pop-pic ${it.hue} t${P.tier}${it.variants && P.flag & 1 ? ' fly' : ''}${it.variants && P.flag & 2 ? ' ride' : ''}`;
   const dn = S.demand && demandOf(it, P.tier, P.flag);
   $('#popDemand').innerHTML = dn ? `${starsHTML(it, P.tier, P.flag)}${DEMAND_WORD[dn]} demand` : '';
   for (const [k] of TG) {
@@ -411,6 +400,7 @@ function addMany(side, entry, n) {
   if (room <= 0) { toast(`${cap(sideWord(side))} side is full (${MAX_SLOTS}/${MAX_SLOTS})`); return 0; }
   const count = Math.min(n, room);
   commit(() => { for (let i = 0; i < count; i++) S[side].push({ ...entry }); });
+  sound('pop');
   return count;
 }
 function confirmPop(act) {
@@ -691,7 +681,7 @@ async function init() {
   $('#freshness').textContent = `Updated ${when} · ${m.total.toLocaleString('en-US')} items · ${m.both.toLocaleString('en-US')} on both sites`;
 
   $$('[data-pets]').forEach(b => { b.innerHTML = b.dataset.pets.split(' ').map(id => DB.byId.get(id)).filter(it => it && it.img && it.img[0]).map(it => `<img src="${esc(it.img[0])}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`).join(''); });
-  initTrade(); initPicker(); initList(); initItems(); initKeys(); initSettings();
+  initTrade(); initPicker(); initList(); initItems(); initKeys(); initSettings(); initFun(openItem);
   initViews();
   initUpdates(seg); initForecast();
   subscribe(what => {

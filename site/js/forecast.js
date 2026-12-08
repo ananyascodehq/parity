@@ -10,7 +10,7 @@ const keyOf = l => { const m = KEY.exec(l); return m && `${['default', 'neon', '
 const vname = k => variantName(...k.split('|').map(Number));
 const dshort = ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-const S = { hist: null, fc: null, idx: new Map(), sel: null, key: null, ready: null, range: 91, now: 0, plot: null };
+const S = { hist: null, fc: null, idx: new Map(), sel: null, key: null, ready: null, range: 91, guide: true, now: 0, plot: null };
 
 function load() {
   return S.ready || (S.ready = Promise.all([
@@ -140,6 +140,30 @@ function arrow(e) {
   mark(p.pts[p.i].t, p.pts[p.i].v);
 }
 
+/** The chart in plain words: what it's worth, how it's been going, the guess, and how far to trust it. */
+function explain(it, pts, fc, band) {
+  const cur = pts[pts.length - 1].v, unit = unitLabel('e') ? ' ' + unitLabel('e') : '';
+  const say = v => { const x = conv('e', v); return (x >= 100 ? Math.round(x) : +x.toPrecision(3)).toLocaleString('en-US', { maximumFractionDigits: 4 }) + unit; };
+  const then = (pts.filter(p => p.t <= S.now - 30 * DAY).pop() || pts[0]).v, past = then ? (cur - then) / then : 0;
+  const next = cur ? (fc[2] - cur) / cur : 0, size = r => (Math.abs(r) < .05 ? 'a little' : Math.abs(r) < .2 ? 'a fair bit' : 'a lot');
+  const lately = Math.abs(past) < .005 ? 'It has barely changed in the last month.' : `It went <b>${past > 0 ? 'up' : 'down'} ${size(past)}</b> in the last month, from ${say(then)} to ${say(cur)}.`;
+  const guess = Math.abs(next) < .005 ? 'It should <b>stay about the same</b> for the next month.' : `It might go <b>${next > 0 ? 'up' : 'down'} ${size(next)}</b>, to about ${say(fc[2])} in a month.`;
+  const young = S.now - pts[0].t < 90 * DAY, [, lo, hi] = band ? band[4] : [0, cur, cur], swing = cur ? (hi - lo) / cur : 0;
+  const trust = young ? ['New', "There isn't enough history yet to say. Treat the guess as a coin flip."]
+    : !band || swing < .06 ? ['Steady', 'This one hardly moves, so a big surprise is unlikely.']
+      : swing < .25 ? ['Moves a bit', `A month from now it's usually somewhere between ${say(lo)} and ${say(hi)}.`]
+        : ['Wild', `This one jumps around. It could easily land anywhere from ${say(lo)} to ${say(hi)}, so don't count on the guess.`];
+  if (band && (fc[2] < lo * .995 || fc[2] > hi * 1.005)) trust[1] += ` The guess is outside what's normal for this pet, so be extra careful with it.`;
+  return `<dl class="plain"><div><dt>Right now</dt><dd>${it.variants ? `${vname(S.key)} ` : ''}${esc(it.name)} is worth <b>${say(cur)}</b> on Elvebredd.</dd></div><div><dt>Lately</dt><dd>${lately}</dd></div>
+    <div><dt>The guess</dt><dd>${guess}</dd></div><div><dt>How sure?</dt><dd><b class="mood m-${trust[0][0].toLowerCase()}">${trust[0]}</b> ${trust[1]}</dd></div></dl>`;
+}
+const GUIDE = `<summary>What am I looking at?</summary><ul>
+  <li><i class="k-hist"></i><span><b>Purple line: what really happened.</b> Higher means worth more. Flat means nothing changed.</span></li>
+  <li><i class="k-line"></i><span><b>Orange dots: the computer's guess</b> for the next 30 days. It looks at how pets moved before. It can't know about new updates or hype.</span></li>
+  <li><i class="k-band"></i><span><b>Orange shaded part: the normal range.</b> Wide means the pet jumps around. Thin means it's steady.</span></li>
+  <li><i class="k-pct">▲ 5%</i><span><b>Percent: how much it changed.</b> Up 5% means something worth 100 is now worth 105.</span></li>
+  </ul><p><b>So should I trade on it?</b> Not by itself. Check the calculator for what a pet is worth today, and use this to see if it's been going up or down.</p>`;
+
 function show() {
   const it = S.sel, vars = S.idx.get(it.id), box = $('#fcOut');
   if (!vars) { box.innerHTML = `<p class="empty">${esc(it.name)} has no recorded value changes on Elvebredd.</p>`; return; }
@@ -157,11 +181,13 @@ function show() {
   }).join('');
   box.innerHTML = `<div class="fc-head">${thumb(it)}<span class="nm"><b>${esc(it.name)}</b><small>${vname(S.key)} · ${dshort(S.now)}</small></span><span class="fc-val">${fmt(conv('e', cur))}${unit}</span></div>
     ${keys.length > 1 ? `<div class="chips" role="group" aria-label="Variant">${keys.map(k => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === S.key}">${esc(vname(k))}</button>`).join('')}</div>` : ''}
+    ${explain(it, pts, fc, band)}
     <div class="fc-bar"><p class="fc-sum" id="fcSum"></p>
     <span class="ranges" role="group" aria-label="How far back">${RANGES.map(([l, d]) => `<button type="button" data-r="${d}" aria-pressed="${d === S.range}">${l}</button>`).join('')}</span></div>
     <div class="fc-plot">${chart(pts, fc, band, S.now, Math.max(280, box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) * 2))}<output class="fc-read" id="fcRead" hidden></output></div>
     <ul class="fc-key"><li><i class="k-hist"></i>Value</li><li><i class="k-line"></i>Forecast</li>${band ? '<li><i class="k-band"></i>Usual range: where it landed 8 times out of 10 in the past year</li>' : ''}</ul>
     <ul class="fc-next" aria-label="Forecast">${next}</ul>
+    <details class="guide" id="fcGuide"${S.guide ? ' open' : ''}>${GUIDE}</details>
     <button class="more" type="button" data-item="${esc(it.id)}" data-t="${t}" data-f="${fl}">Add to a trade</button>`;
   $('#fcSum').innerHTML = summary();
 }
@@ -182,6 +208,13 @@ function results(q) {
 }
 
 export function initForecast() {
+  try { S.guide = localStorage.getItem('parity:guide') !== '0'; } catch (e) { /* ignore */ }
+  // open until it's been closed once, then it stays how it was left
+  $('#fcOut').addEventListener('click', e => {
+    if (!e.target.closest('#fcGuide summary')) return;
+    S.guide = !$('#fcGuide').open;
+    try { localStorage.setItem('parity:guide', S.guide ? '1' : '0'); } catch (err) { /* ignore */ }
+  });
   $('#fcQ').addEventListener('input', e => results(e.target.value));
   $('#fcRes').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(DB.byId.get(b.dataset.id), b.dataset.key); });
   $('#fcOut').addEventListener('click', e => { const b = e.target.closest('[data-r], [data-k]'); if (!b) return;
@@ -215,7 +248,7 @@ export async function openForecast(id, key) {
   }
   // say how good it really is, from the test results that come with every forecast
   const good = Object.values(S.fc.metrics || {}).filter(m => m.model_mae < m.naive_mae * .98).length;
-  $('#fcSub').textContent = `An experiment using Elvebredd values. In testing it was ${good === 3 ? 'only slightly better than' : good ? 'about as good as' : 'no better than'} guessing that nothing changes, so don't trade on it alone.`;
+  $('#fcSub').textContent = `A computer's guess at where Elvebredd values go next. In tests it did ${good === 3 ? 'only a bit better than' : good ? 'about as well as' : 'no better than'} guessing "nothing changes", so don't trade on it alone.`;
   const picks = Object.entries(S.fc.f).filter(([i]) => DB.byId.has(i) && S.idx.has(i)).map(([i, vars]) => {
     const all = Object.entries(vars).filter(([k]) => S.idx.get(i).has(k)).map(([k, fc]) => { const p = S.idx.get(i).get(k), cur = p[p.length - 1].v; return { i, k, r: cur ? (fc[2] - cur) / cur : 0 }; });
     return all.sort((x, y) => Math.abs(y.r) - Math.abs(x.r))[0];
