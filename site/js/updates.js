@@ -4,6 +4,7 @@ import { DB, loadHistory, conv, fmt, pct, esc, SRC, TIER_SHORT, FLAG_SHORT } fro
 const $ = (s, r = document) => r.querySelector(s);
 const DAY = 86400000;
 const PAGE = 48;
+let FC = {};
 const st = { src: 'all', pets: false, q: '', shown: PAGE, rows: null, pick: new Map(), today: null, days: [] };
 
 const dayMs = d => Date.parse(d + 'T00:00:00Z');
@@ -78,6 +79,15 @@ function spark(v, src) {
   return `<svg class="spark ${up ? 'up' : 'down'}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path d="${d}" fill="none"/>${dots}<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.4" class="end"/></svg>`;
 }
 
+/** Test forecast (tools/forecast.py, elvebredd values only). Absent = model expects no change. */
+function fcLine(row, v) {
+  if (row.src !== 'e') return '';
+  const p = FC[row.item.id] && FC[row.item.id][v.t + '|' + v.f];
+  const cur = v.pts[v.pts.length - 1].v;
+  const t = p ? p.map(x => fmt(conv('e', x))).join(' · ') : `${fmt(conv('e', cur))} (flat)`;
+  return `<div class="upd-fc" title="Experimental: tomorrow · 7 days · 30 days">Forecast ${t}</div>`;
+}
+
 function cardHTML(row, imgTag) {
   const v = chosen(row), it = row.item;
   const first = v.pts[0], end = v.pts[v.pts.length - 1];
@@ -95,6 +105,7 @@ function cardHTML(row, imgTag) {
       <span class="nm"><b>${esc(it.name)}</b><small><i class="seg-dot ${row.src}"></i>${SRC[row.src].name} Â· ${esc(variantLabel(v.t, v.f))}</small></span>
       <span class="delta ${v.net >= 0 ? 'up' : 'down'}"><b>${v.net >= 0 ? 'â–²' : 'â–¼'} ${pct(v.net)}</b><span>${fmt(a)} â†’ ${fmt(b)}</span></span>
     </div>
+    ${fcLine(row, v)}
     <div class="upd-graph">${spark(v, row.src)}<span class="upd-when">Updated ${shortDate(row.last)}</span></div>
     ${chips}
   </article>`;
@@ -128,6 +139,7 @@ export async function initUpdates(imgTag) {
   const checked = new Date(m.generated_at);
   $('#updStamp').innerHTML = `<i class="live" aria-hidden="true"></i>Last updated <time datetime="${esc(m.generated_at)}">${esc(checked.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</time>`;
 
+  FC = await fetch('data/forecast.json').then(r => r.ok ? r.json() : {}).then(j => j.f || {}).catch(() => ({}));
   const days = await loadHistory();
   st.days = days;
   st.rows = aggregate(days, st.today);

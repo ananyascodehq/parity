@@ -485,6 +485,7 @@ body[data-view="updates"] #srcSeg { visibility: hidden; }
 .upd .delta.up b { color: var(--up); } .upd .delta.down b { color: var(--down); }
 .upd-graph { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .upd-when { color: var(--muted); font-size: 12.5px; }
+.upd-fc { color: var(--muted); font-size: 12.5px; margin-top: 4px; font-style: italic; }
 .spark { flex: none; overflow: visible; }
 .spark path { stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .spark.up path { stroke: var(--up); } .spark.down path { stroke: var(--down); }
