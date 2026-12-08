@@ -129,6 +129,10 @@ export async function initUpdates(seg) {
   const set = (k, v) => { st[k] = v; renderUpdates(); };
   $('#updQ').addEventListener('input', e => { st.pick.clear(); Object.assign(st, parseSearch(e.target.value)); renderUpdates(); });
   $('#updPets').addEventListener('change', e => set('pets', e.target.checked));
+  const graphs = $('#updGraphs'), showGraphs = () => $('#updList').classList.toggle('no-graphs', !graphs.checked);
+  try { graphs.checked = localStorage.getItem('parity:graphs') !== '0'; } catch (e) { /* ignore */ }
+  graphs.addEventListener('change', () => { showGraphs(); try { localStorage.setItem('parity:graphs', graphs.checked ? '1' : '0'); } catch (e) { /* ignore */ } });
+  showGraphs();
   seg($('#updDir'), b => set('dir', b.dataset.dir));
   seg($('#updSort'), b => set('sort', b.dataset.sort));
   // swap only the tapped card, so nothing else on the page moves

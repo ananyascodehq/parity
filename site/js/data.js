@@ -40,7 +40,10 @@ export function parseSearch(q) {
   }
   return { toks, v };
 }
-export const matches = (it, toks) => toks.every(t => it.k.includes(t));
+/* only these three, on purpose */
+const NICKS = { ssbd: 'strawberry-shortcake-bat-dragon', ccbd: 'chocolate-chip-bat-dragon', fbd: 'fairy-bat-dragon' };
+export const isNick = (it, toks) => toks.length === 1 && NICKS[toks[0]] === it.id;
+export const matches = (it, toks) => isNick(it, toks) || toks.every(t => it.k.includes(t));
 
 export async function loadData() {
   const res = await fetch('data/combined.json', { cache: 'no-cache' });

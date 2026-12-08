@@ -1,6 +1,6 @@
 import {
   DB, loadData, MAX_SLOTS, TIERS, FLAGS, SRC, CATS, CAT_LABEL,
-  price, tierAvailable, flagAvailable, movement, round, fmt, esc, demandLevel as demandOf, MODES, unitLabel, variantName, imgTag, thumb, parseSearch, matches,
+  price, tierAvailable, flagAvailable, movement, round, fmt, esc, demandLevel as demandOf, MODES, unitLabel, variantName, imgTag, thumb, parseSearch, matches, isNick,
 } from './data.js';
 import {
   S, sites, subscribe, restore, sanitize, commit, undo, redo, canUndo, canRedo, setSource, setFair, hash, setMode, setDemand, setDefs,
@@ -249,7 +249,7 @@ function filterPicker() {
   const { toks, v } = parseSearch(P.q), q = toks.join('');
   P.v = v;
   const arr = DB.items.filter(it => sites().some(k => listedOn(it, k, v)) && (toks.length ? matches(it, toks) : P.cat === 'all' || it.cat === P.cat));
-  const rank = it => (it.k === q ? 3 : it.k.startsWith(q) ? 2 : it.k.startsWith(toks[0]) ? 1 : 0);
+  const rank = it => (it.k === q ? 4 : isNick(it, toks) ? 3 : it.k.startsWith(q) ? 2 : it.k.startsWith(toks[0]) ? 1 : 0);
   arr.sort(toks.length ? (x, y) => rank(y) - rank(x) || byVal(x, y) : byVal);
   setPressed($('#pickCats'), toks.length ? '' : P.cat);
   P.list = arr; P.shown = 0;
@@ -515,7 +515,8 @@ function filterTable() {
   L.toks = toks;
   const val = it => price(it, L.sort, L.now.t, L.now.f) ?? -1;
   const arr = DB.items.filter(it => (!v || it.variants) && sites().some(k => price(it, k, L.now.t, L.now.f) != null) && (toks.length ? matches(it, toks) : L.cat === 'all' || it.cat === L.cat));
-  arr.sort(L.sort === 'name' ? (x, y) => x.name.localeCompare(y.name) : (x, y) => (val(y) - val(x)) || x.name.localeCompare(y.name));
+  const nick = it => isNick(it, toks); // ssbd: the pet comes before the SSBD Beanie
+  arr.sort((x, y) => nick(y) - nick(x) || (L.sort === 'name' ? 0 : val(y) - val(x)) || x.name.localeCompare(y.name));
   L.list = arr; L.shown = 0;
   $('#tbody').innerHTML = '';
   moreTable();
@@ -699,6 +700,11 @@ async function init() {
     else renderTrade();
   });
   renderTrade();
+  window.parityStarted = true;
+  try { sessionStorage.removeItem('parity:retry'); } catch (e) { /* ignore */ }
+  // a phone app left open has no refresh button: get today's values when it's opened again (the trade is saved)
+  const opened = Date.now();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine && !P.open && Date.now() - opened > 6 * 3600e3) location.reload(); });
 }
 
 init();

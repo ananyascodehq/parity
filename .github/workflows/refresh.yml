@@ -60,6 +60,10 @@ jobs:
             git push
           fi
 
+      # After the commit, so the stamps only exist in the published copy.
+      - name: Stamp file versions
+        run: python tools/stamp.py site
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3

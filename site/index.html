@@ -6,6 +6,10 @@
 <title>Parity - Adopt Me trade calculator</title>
 <meta name="description" content="See if an Adopt Me trade is a win, fair or a loss, using amvgg or Elvebredd values. Values refresh daily.">
 <meta name="theme-color" content="#F5FAFF">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Parity">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 0 104 104'%3E%3Cpath d='M42 4C22 4 5 34 5 62c0 23 16 38 37 38s37-15 37-38C79 34 62 4 42 4z' fill='%23FFF3D6'/%3E%3Cpath d='M79 62c0 23-16 38-37 38S5 85 5 62c0-3 0-6 .5-9C8 74 22 86 42 86s34-12 36.500-33c.5 3 .5 6 .5 9z' fill='%23F6DDAE'/%3E%3Ccircle cx='30' cy='36' r='8' fill='%23FF8A5B'/%3E%3Ccircle cx='57' cy='50' r='10' fill='%2358BDFF'/%3E%3Ccircle cx='26' cy='66' r='7' fill='%23FF7FB2'/%3E%3Ccircle cx='50' cy='79' r='6' fill='%238BDD6C'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,6 +24,16 @@
     if (!t) t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', t);
     document.documentElement.classList.add('js');
+  })();
+  /* an old page with newer scripts can fail to start: load it fresh, once */
+  (function () {
+    function retry() {
+      if (window.parityStarted) return;
+      try { if (sessionStorage.getItem('parity:retry')) return; sessionStorage.setItem('parity:retry', '1'); } catch (e) { return; }
+      location.reload();
+    }
+    addEventListener('error', retry);
+    addEventListener('unhandledrejection', retry);
   })();
 </script>
 </head>
@@ -172,6 +186,7 @@
         <button role="tab" type="button" data-sort="move" aria-selected="false">Biggest change</button>
       </div>
       <label class="toggle"><input type="checkbox" id="updPets" checked><span class="sw" aria-hidden="true"></span><span>Pets only</span></label>
+      <label class="toggle"><input type="checkbox" id="updGraphs" checked><span class="sw" aria-hidden="true"></span><span>Graphs</span></label>
     </div>
     <div id="updList"><p class="empty">Loading changes</p></div>
   </section>

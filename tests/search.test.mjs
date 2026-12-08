@@ -1,7 +1,7 @@
 // node --test tests/search.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DB, parseSearch } from '../site/js/data.js';
+import { DB, matches, parseSearch } from '../site/js/data.js';
 
 DB.items = ['owl', 'candicorn', 'frost dragon', 'frost fury', 'fly a pet potion', 'neon black scooter'].map(plain => ({ plain }));
 const check = (q, toks, v) => assert.deepEqual(parseSearch(q), { toks, v }, q);
@@ -22,4 +22,13 @@ test('plain names and real names that look like shorthand are left alone', () =>
   check('frost f', ['frost', 'f'], null);
   check('fly a pet', ['fly', 'a', 'pet'], null);
   check('neon black', ['neon', 'black'], null);
+});
+test('ssbd, ccbd and fbd are the only nicknames', () => {
+  const pet = id => ({ id, k: id.replace(/-/g, '') }), found = (q, id) => matches(pet(id), parseSearch(q).toks);
+  assert.ok(found('ssbd', 'strawberry-shortcake-bat-dragon'));
+  assert.ok(found('ccbd', 'chocolate-chip-bat-dragon'));
+  assert.ok(found('fbd', 'fairy-bat-dragon'));
+  assert.ok(!found('fbd', 'bat-dragon')); assert.ok(!found('bd', 'bat-dragon')); assert.ok(!found('sd', 'shadow-dragon'));
+  assert.ok(found('ssbd', 'ssbd-beanie'));
+  check('nfr ssbd', ['ssbd'], { t: 1, f: 3 });
 });

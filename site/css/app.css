@@ -421,6 +421,7 @@ body[data-view="forecast"] #srcSeg { visibility: hidden; } /* Elvebredd values o
 .upds { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .upd { display: flex; flex-direction: column; min-width: 0; padding: 6px; border-radius: 20px; background: var(--card); }
 .upd .move { width: 100%; padding: 6px 8px 6px 6px; }
+.no-graphs :is(.spark, .spark-x) { display: none; }
 .spark { --s: var(--up); display: block; width: calc(100% - 16px); margin: 6px 8px 0; overflow: visible; }
 .spark.down { --s: var(--down); }
 .spark .area { fill: color-mix(in srgb, var(--s) 15%, transparent); }

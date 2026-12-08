@@ -6,6 +6,7 @@ Adopt Me trade calculator: shows if a trade is a win, fair or a loss on [amvgg](
 - `scripts/` one fetch client per source (generated with reverse-api-engineer)
 - `tools/merge.py` runs both clients, matches items, tracks daily changes, writes `site/data/`
 - `tools/history_pull.py` adds new Elvebredd updates to the history, `tools/forecast.py` rebuilds the forecast from it
+- `tools/stamp.py` versions the js/css links in the published copy, so browsers never mix old and new files
 - `.github/workflows/refresh.yml` daily refresh and deploy
 
 The two sources use different value scales, so values are never averaged or converted.

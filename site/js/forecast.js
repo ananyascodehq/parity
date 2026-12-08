@@ -1,5 +1,5 @@
 // Forecast tab: pick an item, see its history and the test forecast (tools/forecast.py, elvebredd values).
-import { DB, conv, fmt, pct, esc, variantName, unitLabel, thumb, parseSearch, matches } from './data.js';
+import { DB, conv, fmt, pct, esc, variantName, unitLabel, thumb, parseSearch, matches, isNick } from './data.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const DAY = 86400000;
@@ -200,7 +200,7 @@ function pick(it, key) {
 
 function results(q) {
   const { toks, v } = parseSearch(q), name = toks.join(' '), key = v ? `${v.t}|${v.f}` : '';
-  const rank = i => (i.plain === name ? 4 : 0) + (i.plain.startsWith(name) ? 2 : 0) + (i.cat === 'pet' ? 1 : 0);
+  const rank = i => (i.plain === name ? 8 : 0) + (isNick(i, toks) ? 4 : 0) + (i.plain.startsWith(name) ? 2 : 0) + (i.cat === 'pet' ? 1 : 0);
   const list = toks.length ? DB.items.filter(i => matches(i, toks) && S.idx.has(i.id) && (!v || S.idx.get(i.id).has(key))).sort((x, y) => rank(y) - rank(x)).slice(0, 6) : [];
   const box = $('#fcRes');
   box.innerHTML = list.map(i => `<button type="button" data-id="${esc(i.id)}" data-key="${key}">${thumb(i)}${esc(i.name)}${v ? ' \u00B7 ' + vname(key) : ''}</button>`).join('') || (toks.length ? '<p>No pet with recorded changes matches that.</p>' : '');
