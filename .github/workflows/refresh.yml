@@ -43,6 +43,11 @@ jobs:
           PYTHONUTF8: "1"
         run: python tools/merge.py
 
+      # A failure here keeps the last forecast and must not block the value update.
+      - name: Update forecast
+        continue-on-error: true
+        run: python tools/history_pull.py && python tools/forecast.py
+
       - name: Commit updated data
         run: |
           git config user.name "parity-bot"

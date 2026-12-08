@@ -54,11 +54,11 @@ metrics, models = {}, {}
 for h in H:
     x, y, d = np.array(X[h]), np.array(Y[h]), np.array(D[h])
     tr, te = d + h < N - 14, d >= N - h - 14
-    m = GB(loss='absolute_error', max_iter=150, learning_rate=0.05, max_depth=4).fit(x[tr], y[tr])
+    m = GB(loss='absolute_error', max_iter=150, learning_rate=0.05, max_depth=4, random_state=0).fit(x[tr], y[tr])
     metrics[h] = {"model_mae": float(np.abs(m.predict(x[te]) - y[te]).mean()),
                   "naive_mae": float(np.abs(y[te]).mean()), "n_test": int(te.sum()),
                   "mover_dir_acc": float((np.sign(m.predict(x[te]))[y[te]!=0] == np.sign(y[te])[y[te]!=0]).mean())}
-    models[h] = GB(loss='absolute_error', max_iter=150, learning_rate=0.05, max_depth=4).fit(x, y)  # refit on everything for the live forecast
+    models[h] = GB(loss='absolute_error', max_iter=150, learning_rate=0.05, max_depth=4, random_state=0).fit(x, y)  # refit on everything for the live forecast
 
 out = {}
 for (name, k), c in series.items():
