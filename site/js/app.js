@@ -6,6 +6,7 @@ import {
   S, subscribe, restore, sanitize, commit, undo, redo, canUndo, canRedo, setSource, setFair, addEntry, hash, setMode, setDemand, setDefs,
 } from './state.js';
 import { initUpdates, renderUpdates } from './updates.js';
+import { initForecast, openForecast } from './forecast.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -746,21 +747,24 @@ function initKeys() {
 
 /* ------------------------------------------------------------------ views (calculator / updates) */
 function setView(view, push = true) {
-  const upd = view === 'updates';
-  document.body.dataset.view = upd ? 'updates' : 'calc';
+  const upd = view !== 'calc';
+  document.body.dataset.view = view;
   for (const el of [$('.hero'), $('#calc'), $('#list'), $('#changes')]) if (el) el.hidden = upd;
-  $('#updates').hidden = !upd;
-  $$('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === (upd ? 'updates' : 'calc'))));
+  $('#updates').hidden = view !== 'updates';
+  $('#forecast').hidden = view !== 'forecast';
+  if (view === 'forecast') openForecast();
+  $$('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
   if (push) {
     const u = new URL(location.href);
-    if (upd) u.searchParams.set('view', 'updates'); else u.searchParams.delete('view');
+    if (upd) u.searchParams.set('view', view); else u.searchParams.delete('view');
     history.replaceState(null, '', u);
   }
   scrollTo(0, 0);
 }
 function initViews() {
   $('#views').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
-  if (new URLSearchParams(location.search).get('view') === 'updates') setView('updates', false);
+  const v = new URLSearchParams(location.search).get('view');
+  if (v === 'updates' || v === 'forecast') setView(v, false);
 }
 
 /* ------------------------------------------------------------------ boot */
@@ -788,7 +792,7 @@ async function init() {
 
   initTrade(); initPicker(); initList(); renderMoves(); initKeys(); initSettings();
   initViews();
-  initUpdates(imgTag);
+  initUpdates(imgTag); initForecast(imgTag);
   subscribe(what => {
     if (what === 'src') {
       srcSeg.select(b => b.dataset.src === S.src);
