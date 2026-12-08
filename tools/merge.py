@@ -106,7 +106,20 @@ def load_file(path: str) -> dict:
 # --------------------------------------------------------------------------- normalising
 
 # Same item, spelled differently on the two sites (loose keys).
-ALIASES = {"theblackdog": "blackdog", "chihuaha": "chihuahua"}
+ALIASES = {
+    "theblackdog": "blackdog", "chihuaha": "chihuahua",
+    # elvebredd typos / renames -> amvgg spelling
+    "ecobrowneathwizardhat": "ecobrownearthwizardhat", "mapgiewings": "magpiewings",
+    "highhealstroller": "highheelstroller", "ruddyduckywaddler": "ruddyduckwaddler",
+    "skeletonwingglider": "skeletonwingedglider", "auroafoxsticker": "aurorafoxsticker",
+    "statefairstackerpack": "statefairstickerpack", "cloud": "cloudcar", "copterhat": "coptercap",
+    "flyapetpotionforever": "flyapetpotion", "rideapetpotionforever": "rideapetpotion",
+    "bonusbuckspotion": "2xbuckspotion", "santassleigh": "stockedsantasleigh",
+    "velvetfuschiameganeonpaint": "velvetfuchsiameganeonpaint",
+    "velvetfuschiameganeonpetpaint": "velvetfuchsiameganeonpaint",
+    **{f"{n}meganeonpetpaint": f"{n}meganeonpaint" for n in
+       ("amethystskies", "candyflare", "electrictide", "rosequartzglow", "tropicalsurge")},
+}
 
 
 def loose_key(name: str) -> str:

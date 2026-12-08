@@ -56,7 +56,7 @@ export function unitLabel(src) { return MODE.m === 'f' ? 'FD' : MODE.m === 'r' &
 const raw = (b, which, tier, flag) => {
   const t = b && b[which] && b[which][tier];
   if (!t) return null;
-  return t[flag] != null ? t[flag] : t[0] != null ? t[0] : null;
+  return t[flag] ?? t[0] ?? t[3] ?? t[2] ?? t[1] ?? null; // some items (e.g. Strawberry Hatchlings) only list fly+ride
 };
 /** Value of an item variant on one site in the current value mode (null = not listed). */
 export function price(item, src, tier = 0, flag = 0) {
