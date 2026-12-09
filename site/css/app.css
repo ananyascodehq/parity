@@ -540,8 +540,9 @@ body[data-view="forecast"] #srcSeg { visibility: hidden; } /* Elvebredd values o
   .thead { display: none; } .table { padding: 4px; }
   .table[data-src="a"] .cell.e, .table[data-src="e"] .cell.a { display: none; }
   .table[data-src="c"] .trow { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; }
-  .table[data-src="c"] .cell.dem { display: none; }
-  .table[data-src="c"] .cell.name { grid-row: 1 / 3; }
+  .table[data-src="c"] .cell.dem { grid-column: 1; grid-row: 2; padding-left: 48px; margin-top: -4px; }
+  .table[data-src="c"] .cell.name { grid-row: 1; }
+  .table[data-src="c"] .cell.num { grid-column: 2; }
   .table[data-src="c"] .cell.num { font-size: 16px; line-height: 1.4; } .table[data-src="c"] .cell.none { font-size: 13px; }
   .table[data-src="c"] .cell .seg-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; vertical-align: 2px; }
   #srcSeg .seg-dot { display: none; } #srcSeg button { padding-inline: 10px; }
