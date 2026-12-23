@@ -1,5 +1,7 @@
-// Forecast tab: pick an item, see its history and the test forecast (tools/forecast.py, elvebredd values).
-import { DB, conv, fmt, pct, esc, variantName, unitLabel, thumb, parseSearch, matches, isNick } from './data.js';
+// Forecast tab: pick an item, see its history and the test forecast (tools/forecast.py), for the site picked at the top.
+import { DB, SRC, conv, fmt, pct, esc, variantName, unitLabel, thumb, parseSearch, matches, isNick } from './data.js';
+
+import { S as APP } from './state.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const DAY = 86400000;
@@ -10,30 +12,38 @@ const keyOf = l => { const m = KEY.exec(l); return m && `${['default', 'neon', '
 const vname = k => variantName(...k.split('|').map(Number));
 const dshort = ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-const S = { hist: null, fc: null, idx: new Map(), sel: null, key: null, ready: null, range: 91, guide: true, now: 0, plot: null };
+const S = { src: 'e', idx: null, fc: null, sel: null, key: null, range: 91, guide: true, now: 0, plot: null };
+const FILES = { e: ['data/history_raw.json', 'data/forecast.json'], a: ['data/history_amvgg.json', 'data/forecast_amvgg.json'] };
+const loaded = {};
 
-function load() {
-  return S.ready || (S.ready = Promise.all([
-    fetch('data/history_raw.json').then(r => r.json()),
-    fetch('data/forecast.json').then(r => r.json()),
-  ]).then(([raw, fc]) => {
-    S.fc = fc; S.now = Date.parse(raw[raw.length - 1].t);
+export function load(src) {
+  return loaded[src] || (loaded[src] = Promise.all(FILES[src].map(u => fetch(u).then(r => r.json()))).then(([raw, fc]) => {
+    const idx = new Map();
     for (const b of raw) {
       const t = Date.parse(b.t);
       for (const [name, label, prev, next] of Object.values(b.c)) {
         const k = keyOf(label); if (!k) continue;
         const id = slug(name);
-        let it = S.idx.get(id); if (!it) S.idx.set(id, it = new Map());
+        let it = idx.get(id); if (!it) idx.set(id, it = new Map());
         let pts = it.get(k); if (!pts) it.set(k, pts = [{ t: t - 1, v: prev }]);
         pts.push({ t, v: next });
       }
     }
-  }));
+    return { idx, fc, now: Date.parse(raw[raw.length - 1].t) };
+  }).catch(e => { delete loaded[src]; throw e; })); // a failed download is retried next time
 }
 
-/** The full Elvebredd history, shared with the graphs on Updates. A failed download is retried next time. */
-export const loadLong = () => load().catch(e => { S.ready = null; throw e; });
-export const longHistory = (id, key) => S.idx.get(id) && S.idx.get(id).get(key);
+/** Each site's full history, shared with the graphs on Updates. */
+const long = {};
+export const loadLong = src => load(src).then(d => { long[src] = d; });
+export const longHistory = (src, id, key) => long[src] && long[src].idx.get(id) && long[src].idx.get(id).get(key);
+export const longForecast = (src, id, key) => long[src] && (long[src].fc.f[id] || {})[key];
+
+/** Did the forecast beat guessing "nothing changes" in its own tests, this many days ahead? */
+export const skilled = (fc, days) => { const m = (fc.metrics || {})[days]; return !!m && m.model_mae < m.naive_mae * .98; };
+
+/** amvgg only records fly + ride, so "nfr" or "n" both mean that tier there. */
+const keyFor = key => (key && S.src === 'a' ? key.split('|')[0] + '|3' : key);
 
 /** Round axis values inside [lo, hi]: steps of 1, 2, 2.5 or 5 times a power of ten. */
 function ticks(lo, hi, n) {
@@ -45,7 +55,7 @@ function ticks(lo, hi, n) {
 
 /** How far this variant's value really moved over the past year, 8 times out of 10: [[days ahead, low, high]] from today's value.
  *  Null with under 90 days to learn from, or if it never moves. */
-function usual(pts, now) {
+export function usual(pts, now) {
   const days = Math.floor((now - Math.max(pts[0].t, now - 365 * DAY)) / DAY), cur = pts[pts.length - 1].v;
   if (days < 90) return null;
   const v = [];
@@ -71,12 +81,12 @@ function chart(pts, fc, band, now, W) {
   const cur = pts[pts.length - 1].v;
   h.push({ t: now, v: cur });
   const f = [{ t: now, v: cur }, ...[1, 7, 30].map((d, i) => ({ t: now + d * DAY, v: fc[i] }))];
-  const ys = [...h, ...f].map(p => p.v).concat(band ? band.flatMap(b => b.slice(1)) : []).map(v => conv('e', v));
+  const ys = [...h, ...f].map(p => p.v).concat(band ? band.flatMap(b => b.slice(1)) : []).map(v => conv(S.src, v));
   let lo = Math.min(...ys), hi = Math.max(...ys);
   if (lo === hi) { lo *= .95; hi = hi * 1.05 || 1; }
   const pad = (hi - lo) * .08; lo = Math.max(0, lo - pad); hi += pad;
   const X = t => L + ((t - h[0].t) / (end - h[0].t)) * (W - L - R);
-  const Yc = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B), Y = v => Yc(conv('e', v));
+  const Yc = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B), Y = v => Yc(conv(S.src, v));
   const n = v => v.toFixed(1), at = (t, v) => `${n(X(t))} ${n(Y(v))}`;
   S.plot = { pts: [...h, ...f.slice(1)], now, end, X, Y, L, R, W, H, i: h.length - 1, cur, band };
 
@@ -93,7 +103,7 @@ function chart(pts, fc, band, now, W) {
     <path class="fc-area" d="${d}V${H - B}H${n(X(h[0].t))}Z"/>${range}
     <path class="fc-hist" d="${d}"/><path class="fc-line" d="${f.map((p, i) => (i ? 'L' : 'M') + at(p.t, p.v)).join('')}"/>
     ${f.slice(2).map(p => `<circle class="fc-dot" cx="${n(X(p.t))}" cy="${n(Y(p.v))}" r="4.5"/>`).join('')}<circle class="fc-cur" cx="${n(X(now))}" cy="${n(Y(cur))}" r="5.5"/>
-    <text class="fc-end" x="${W - R - 2}" y="${n(Y(last.v) + (above ? -11 : 21))}" text-anchor="end">${fmt(conv('e', last.v))}</text>
+    <text class="fc-end" x="${W - R - 2}" y="${n(Y(last.v) + (above ? -11 : 21))}" text-anchor="end">${fmt(conv(S.src, last.v))}</text>
     <g id="fcMark" class="fc-mark" visibility="hidden"><line y1="${T}" y2="${H - B}"/><circle r="6"/></g></svg>`;
 }
 
@@ -102,7 +112,7 @@ function summary() {
   const { pts, now, cur } = S.plot, past = pts.filter(p => p.t <= now), first = past[0], r = first.v ? (cur - first.v) / first.v : 0, vs = past.map(p => p.v);
   const label = RANGES.find(([, d]) => d === S.range)[0], whole = S.range !== Infinity && first.t <= now - S.range * DAY;
   const lo = Math.min(...vs), hi = Math.max(...vs);
-  return `<b class="${r > 0 ? 'up' : r < 0 ? 'down' : ''}">${r ? (r > 0 ? '▲ ' : '▼ ') + pct(r) : 'No change'}</b> ${whole ? 'in ' + label : 'since ' + dshort(first.t)}${lo === hi ? '' : `, between ${fmt(conv('e', lo))} and ${fmt(conv('e', hi))}`}`;
+  return `<b class="${r > 0 ? 'up' : r < 0 ? 'down' : ''}">${r ? (r > 0 ? '▲ ' : '▼ ') + pct(r) : 'No change'}</b> ${whole ? 'in ' + label : 'since ' + dshort(first.t)}${lo === hi ? '' : `, between ${fmt(conv(S.src, lo))} and ${fmt(conv(S.src, hi))}`}`;
 }
 
 /** Marks time t with value v on the chart and shows both in a small label beside it. */
@@ -112,9 +122,9 @@ function mark(t, v) {
   g.firstChild.setAttribute('x1', x); g.firstChild.setAttribute('x2', x);
   g.lastChild.setAttribute('cx', x); g.lastChild.setAttribute('cy', y);
   const ahead = t > p.now, r = p.cur ? (v - p.cur) / p.cur : 0, b = ahead && p.band && p.band.find(q => Math.abs(p.now + q[0] * DAY - t) < DAY / 2);
-  tip.innerHTML = `<b>${conv('e', v).toLocaleString('en-US', { maximumFractionDigits: 4 })}</b><span>${ahead ? 'Forecast for ' : ''}${dshort(t)}</span>`
+  tip.innerHTML = `<b>${conv(S.src, v).toLocaleString('en-US', { maximumFractionDigits: 4 })}</b><span>${ahead ? 'Forecast for ' : ''}${dshort(t)}</span>`
     + (ahead ? `<span>${r ? `${r > 0 ? '▲' : '▼'} ${pct(r)} from now` : 'No change from now'}</span>` : '')
-    + (b ? `<span>Usually ${fmt(conv('e', b[1]))} to ${fmt(conv('e', b[2]))}</span>` : '');
+    + (b ? `<span>Usually ${fmt(conv(S.src, b[1]))} to ${fmt(conv(S.src, b[2]))}</span>` : '');
   tip.hidden = false;
   const w = tip.offsetWidth, k = tip.parentElement.clientWidth / p.W; // beside the line, never over the point
   tip.style.left = `${x * k + 14 + w > p.W * k ? Math.max(0, x * k - 14 - w) : x * k + 14}px`;
@@ -142,8 +152,8 @@ function arrow(e) {
 
 /** The chart in plain words: what it's worth, how it's been going, the guess, and how far to trust it. */
 function explain(it, pts, fc, band) {
-  const cur = pts[pts.length - 1].v, unit = unitLabel('e') ? ' ' + unitLabel('e') : '';
-  const say = v => { const x = conv('e', v); return (x >= 100 ? Math.round(x) : +x.toPrecision(3)).toLocaleString('en-US', { maximumFractionDigits: 4 }) + unit; };
+  const cur = pts[pts.length - 1].v, unit = unitLabel(S.src) ? ' ' + unitLabel(S.src) : '';
+  const say = v => { const x = conv(S.src, v); return (x >= 100 ? Math.round(x) : +x.toPrecision(3)).toLocaleString('en-US', { maximumFractionDigits: 4 }) + unit; };
   const then = (pts.filter(p => p.t <= S.now - 30 * DAY).pop() || pts[0]).v, past = then ? (cur - then) / then : 0;
   const next = cur ? (fc[2] - cur) / cur : 0, size = r => (Math.abs(r) < .05 ? 'a little' : Math.abs(r) < .2 ? 'a fair bit' : 'a lot');
   const lately = Math.abs(past) < .005 ? 'It has barely changed in the last month.' : `It went <b>${past > 0 ? 'up' : 'down'} ${size(past)}</b> in the last month, from ${say(then)} to ${say(cur)}.`;
@@ -154,7 +164,7 @@ function explain(it, pts, fc, band) {
       : swing < .25 ? ['Moves a bit', `A month from now it's usually somewhere between ${say(lo)} and ${say(hi)}.`]
         : ['Wild', `This one jumps around. It could easily land anywhere from ${say(lo)} to ${say(hi)}, so don't count on the guess.`];
   if (band && (fc[2] < lo * .995 || fc[2] > hi * 1.005)) trust[1] += ` The guess is outside what's normal for this pet, so be extra careful with it.`;
-  return `<dl class="plain"><div><dt>Right now</dt><dd>${it.variants ? `${vname(S.key)} ` : ''}${esc(it.name)} is worth <b>${say(cur)}</b> on Elvebredd.</dd></div><div><dt>Lately</dt><dd>${lately}</dd></div>
+  return `<dl class="plain"><div><dt>Right now</dt><dd>${it.variants ? `${vname(S.key)} ` : ''}${esc(it.name)} is worth <b>${say(cur)}</b> on ${SRC[S.src].name}.</dd></div><div><dt>Lately</dt><dd>${lately}</dd></div>
     <div><dt>The guess</dt><dd>${guess}</dd></div><div><dt>How sure?</dt><dd><b class="mood m-${trust[0][0].toLowerCase()}">${trust[0]}</b> ${trust[1]}</dd></div></dl>`;
 }
 const GUIDE = `<summary>What am I looking at?</summary><ul>
@@ -166,20 +176,20 @@ const GUIDE = `<summary>What am I looking at?</summary><ul>
 
 function show() {
   const it = S.sel, vars = S.idx.get(it.id), box = $('#fcOut');
-  if (!vars) { box.innerHTML = `<p class="empty">${esc(it.name)} has no recorded value changes on Elvebredd.</p>`; return; }
+  if (!vars) { box.innerHTML = `<p class="empty">${esc(it.name)} has no recorded value changes on ${SRC[S.src].name}.</p>`; return; }
   const keys = [...vars.keys()].sort();
   if (!vars.has(S.key)) S.key = keys.includes('0|3') ? '0|3' : keys[0];
   const pts = vars.get(S.key), cur = pts[pts.length - 1].v;
   const asof = Date.parse(S.fc.asof + 'T00:00:00Z');
   const given = (S.fc.f[it.id] || {})[S.key];
   const fc = given || [cur, cur, cur], band = usual(pts, S.now);
-  const unit = unitLabel('e') ? `<small class="u">${unitLabel('e')}</small>` : '';
+  const unit = unitLabel(S.src) ? `<small class="u">${unitLabel(S.src)}</small>` : '';
   const [t, fl] = S.key.split('|');
   const next = [['Tomorrow', 1], ['In 7 days', 7], ['In 30 days', 30]].map(([l, d], i) => {
     const ch = cur ? (fc[i] - cur) / cur : 0;
-    return `<li><span>${l}</span><b>${fmt(conv('e', fc[i]))}</b><small class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}" title="${dshort(asof + d * DAY)}">${ch ? (ch > 0 ? '▲ ' : '▼ ') + pct(ch) : 'No change'}</small>${band ? `<small>Usually ${fmt(conv('e', band[[0, 1, 4][i]][1]))} to ${fmt(conv('e', band[[0, 1, 4][i]][2]))}</small>` : ''}</li>`;
+    return `<li><span>${l}</span><b>${fmt(conv(S.src, fc[i]))}</b><small class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}" title="${dshort(asof + d * DAY)}">${ch ? (ch > 0 ? '▲ ' : '▼ ') + pct(ch) : 'No change'}</small>${band ? `<small>Usually ${fmt(conv(S.src, band[[0, 1, 4][i]][1]))} to ${fmt(conv(S.src, band[[0, 1, 4][i]][2]))}</small>` : ''}</li>`;
   }).join('');
-  box.innerHTML = `<div class="fc-head">${thumb(it)}<span class="nm"><b>${esc(it.name)}</b><small>${vname(S.key)} · ${dshort(S.now)}</small></span><span class="fc-val">${fmt(conv('e', cur))}${unit}</span></div>
+  box.innerHTML = `<div class="fc-head">${thumb(it)}<span class="nm"><b>${esc(it.name)}</b><small>${vname(S.key)} · ${dshort(S.now)}</small></span><span class="fc-val">${fmt(conv(S.src, cur))}${unit}</span></div>
     ${keys.length > 1 ? `<div class="chips" role="group" aria-label="Variant">${keys.map(k => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === S.key}">${esc(vname(k))}</button>`).join('')}</div>` : ''}
     ${explain(it, pts, fc, band)}
     <div class="fc-bar"><p class="fc-sum" id="fcSum"></p>
@@ -193,13 +203,13 @@ function show() {
 }
 
 function pick(it, key) {
-  const vars = S.idx.get(it.id) || new Map();
-  S.sel = it; S.key = vars.has(key) ? key : null; // show() falls back to Fly Ride
+  const vars = S.idx.get(it.id) || new Map(), k = keyFor(key);
+  S.sel = it; S.key = vars.has(k) ? k : null; // show() falls back to Fly Ride
   $('#fcQ').value = ''; $('#fcRes').hidden = true; show();
 }
 
 function results(q) {
-  const { toks, v } = parseSearch(q), name = toks.join(' '), key = v ? `${v.t}|${v.f}` : '';
+  const { toks, v } = parseSearch(q), name = toks.join(' '), key = v ? keyFor(`${v.t}|${v.f}`) : '';
   const rank = i => (i.plain === name ? 8 : 0) + (isNick(i, toks) ? 4 : 0) + (i.plain.startsWith(name) ? 2 : 0) + (i.cat === 'pet' ? 1 : 0);
   const list = toks.length ? DB.items.filter(i => matches(i, toks) && S.idx.has(i.id) && (!v || S.idx.get(i.id).has(key))).sort((x, y) => rank(y) - rank(x)).slice(0, 6) : [];
   const box = $('#fcRes');
@@ -242,13 +252,18 @@ export function initForecast() {
 
 /** Lists what the model expects to move and shows one pet: the one asked for, the last one, or the first on the list. */
 export async function openForecast(id, key) {
-  try { await loadLong(); } catch (e) {
+  const src = APP.src === 'a' ? 'a' : 'e'; // Compare shows Elvebredd, which has the longer history
+  let data;
+  try { data = await load(src); } catch (e) {
     $('#fcOut').innerHTML = '<p class="empty">Could not load the history. Check your connection and open this page again.</p>';
     return;
   }
+  if (src !== (APP.src === 'a' ? 'a' : 'e')) return; // the site was switched while this one downloaded
+  if (S.src !== src) S.key = keyFor(S.key);
+  Object.assign(S, data, { src });
   // say how good it really is, from the test results that come with every forecast
-  const good = Object.values(S.fc.metrics || {}).filter(m => m.model_mae < m.naive_mae * .98).length;
-  $('#fcSub').textContent = `A computer's guess at where Elvebredd values go next. In tests it did ${good === 3 ? 'only a bit better than' : good ? 'about as well as' : 'no better than'} guessing "nothing changes", so don't trade on it alone.`;
+  const good = Object.keys(S.fc.metrics || {}).filter(d => skilled(S.fc, d)).length;
+  $('#fcSub').textContent = `A computer's guess at where ${SRC[src].name} values go next. It's ${good === 3 ? 'only a bit better than' : good ? 'about as good as' : 'no better than'} guessing "nothing changes".`;
   const picks = Object.entries(S.fc.f).filter(([i]) => DB.byId.has(i) && S.idx.has(i)).map(([i, vars]) => {
     const all = Object.entries(vars).filter(([k]) => S.idx.get(i).has(k)).map(([k, fc]) => { const p = S.idx.get(i).get(k), cur = p[p.length - 1].v; return { i, k, r: cur ? (fc[2] - cur) / cur : 0 }; });
     return all.sort((x, y) => Math.abs(y.r) - Math.abs(x.r))[0];
@@ -256,6 +271,6 @@ export async function openForecast(id, key) {
   $('#fcSide').hidden = !picks.length;
   $('#fcPicks').innerHTML = picks.map(p => { const it = DB.byId.get(p.i); return `<button type="button" class="move" data-id="${esc(p.i)}" data-key="${p.k}">${thumb(it)}<span class="nm"><b>${esc(it.name)}</b><small>${vname(p.k)}</small></span><span class="delta ${p.r > 0 ? 'up' : 'down'}"><b>${p.r > 0 ? '▲' : '▼'} ${pct(p.r)}</b></span></button>`; }).join('');
   if (id) pick(DB.byId.get(id), key);
-  else if (S.sel) show(); // units may have changed on another tab
+  else if (S.sel) show(); // units or site may have changed
   else if (picks.length) pick(DB.byId.get(picks[0].i), picks[0].k);
 }

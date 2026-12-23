@@ -1,11 +1,11 @@
 # Parity
 
-Adopt Me trade calculator: shows if a trade is a win, fair or a loss on [amvgg](https://amvgg.com) or [Elvebredd](https://elvebredd.com) values, with one tap to switch or compare both. Values refresh daily.
+Adopt Me trade calculator: shows if a trade is a win, fair or a loss on [amvgg](https://amvgg.com) or [Elvebredd](https://elvebredd.com) values, with one tap to switch or compare both. It also advises whether to do the trade, from values, recent trends and the forecast. Values refresh daily.
 
 - `site/` static website (no build step), published with GitHub Pages
 - `scripts/` one fetch client per source (generated with reverse-api-engineer)
 - `tools/merge.py` runs both clients, matches items, tracks daily changes, writes `site/data/`
-- `tools/history_pull.py` adds new Elvebredd updates to the history, `tools/forecast.py` rebuilds the forecast from it
+- `tools/history_pull.py` (Elvebredd) and `tools/history_pull_amvgg.py` (amvgg pets) add new updates to the history, `tools/forecast.py` rebuilds each site's forecast from it
 - `tools/stamp.py` versions the js/css links in the published copy, so browsers never mix old and new files
 - `.github/workflows/refresh.yml` daily refresh and deploy
 

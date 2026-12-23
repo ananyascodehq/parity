@@ -1,11 +1,17 @@
-"""Forecast elvebredd values 1/7/30 days ahead from site/data/history_raw.json.
+"""Forecast values 1/7/30 days ahead, one model per site.
+Elvebredd: site/data/history_raw.json -> forecast.json. amvgg: history_amvgg.json -> forecast_amvgg.json.
 Pooled gradient boosting (L1 loss) on log-returns; reports holdout MAE vs 'no change' baseline."""
-import json, re, numpy as np
+import json, re, sys, numpy as np
 from datetime import datetime, timedelta
 from sklearn.ensemble import HistGradientBoostingRegressor as GB
 
 H = (1, 7, 30)
-raw = json.load(open("site/data/history_raw.json"))
+SOURCES = {"e": ("history_raw", "forecast"), "a": ("history_amvgg", "forecast_amvgg")}
+if len(sys.argv) < 2:  # no site given: do both, each in a fresh run
+    import subprocess
+    sys.exit(max(subprocess.call([sys.executable, __file__, s]) for s in SOURCES))
+IN, OUT = SOURCES[sys.argv[1]]
+raw = json.load(open(f"site/data/{IN}.json"))
 day = lambda t: datetime.fromisoformat(t[:10]).date()
 d0, d1 = day(raw[0]["t"]), day(raw[-1]["t"])
 N = (d1 - d0).days + 1
@@ -67,6 +73,6 @@ for (name, k), c in series.items():
     if any(x != round(float(v[-1]), 2) for x in p):  # absent = predicted flat
         out.setdefault(names[name], {})[k] = p
 json.dump({"asof": str(d1), "horizons": H, "metrics": metrics, "f": out},
-          open("site/data/forecast.json", "w"), separators=(",", ":"))
-print(f"days={N} variants={len(series)}")
+          open(f"site/data/{OUT}.json", "w"), separators=(",", ":"))
+print(f"{IN}: days={N} variants={len(series)}")
 for h, m in metrics.items(): print(f"+{h}d model MAE {m['model_mae']:.4f} vs naive {m['naive_mae']:.4f} (n={m['n_test']}, direction hit on movers {m['mover_dir_acc']:.0%})")

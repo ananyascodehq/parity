@@ -46,7 +46,7 @@ jobs:
       # A failure here keeps the last forecast and must not block the value update.
       - name: Update forecast
         continue-on-error: true
-        run: python tools/history_pull.py && python tools/forecast.py
+        run: python tools/history_pull.py && { python tools/history_pull_amvgg.py || true; } && python tools/forecast.py
 
       - name: Commit updated data
         run: |

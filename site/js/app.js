@@ -7,6 +7,7 @@ import {
 } from './state.js';
 import { initUpdates, renderUpdates } from './updates.js';
 import { initForecast, openForecast } from './forecast.js';
+import { renderAdvice } from './advisor.js';
 import { initFun, parade, react, sound, splash } from './fun.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -139,11 +140,13 @@ function renderSide(side) {
   $('#total' + cap(side)).innerHTML = n ? perSite(k => fmt(total(side, k)) + unitHTML(k)) : '';
 }
 
+const nextStep = () => (S.you.length ? { state: '', word: 'Now add their side', text: 'Tap the blue + and pick what they are offering' }
+  : { state: '', word: S.them.length ? 'Now add your side' : 'What are you trading?', text: 'Tap the orange + and pick what you would give' });
 /** state is win, fair, loss or '' (no verdict yet); an item without a value never counts as 0 */
 function judge(k) {
   const missing = [...S.you, ...S.them].find(e => valueOf(e, k) == null), name = missing && DB.byId.get(missing.id).name;
   if (missing) return { state: '', word: `${name} has no value on ${SRC[k].name}`, missing: name };
-  if (!S.you.length || !S.them.length) return { state: '', word: S.you.length ? 'Now add their side' : S.them.length ? 'Now add your side' : 'What are you trading?' };
+  if (!S.you.length || !S.them.length) return nextStep();
   const give = total('you', k), get = total('them', k), diff = round(get - give), unit = unitLabel(k);
   const gap = fmt(Math.abs(diff)) + (unit ? ' ' + unit : '');
   if (Math.abs(diff) <= S.fair * Math.max(give, get)) return { state: 'fair', word: 'Fair', text: diff ? `Only ${gap} apart` : 'Exactly even' };
@@ -156,10 +159,11 @@ function renderResult() {
   if (S.src === 'c') {
     const [a, e] = js, known = js.findIndex(x => x.state);
     const word = { win: 'Both sites say win', fair: 'Both sites say fair', loss: 'Both sites say lose' };
-    if (!ready) j = { state: '', word: S.you.length ? 'Now add their side' : S.them.length ? 'Now add your side' : 'What are you trading?' };
+    if (!ready) j = nextStep();
     else if (a.state && e.state) j = a.state === e.state ? { state: a.state, word: word[a.state] } : { state: '', word: 'The sites disagree' };
     else j = { state: '', word: known < 0 ? 'Some items have no value' : `Only ${SRC[sites()[known]].name} has every value` };
   }
+  renderAdvice($('#advice'), $('#advBtn'), sites().filter((k, i) => js[i].state));
   const changed = lastState != null && lastState !== j.state;
   lastState = j.state;
   $('#stage').className = `stage ${S.you.length || S.them.length ? j.state : 'blank'}${cmp ? ' cmp' : ''}`;
@@ -178,7 +182,12 @@ function refreshTools() {
   $('#exampleBtn').hidden = !empty;
 }
 
-function renderTrade() { document.body.dataset.src = S.src; renderSide('you'); renderSide('them'); renderResult(); refreshTools(); parade(); }
+function renderFresh() {
+  const at = new Date(DB.meta.generated_at), days = Math.floor((Date.now() - at) / 864e5);
+  const when = at.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  $('#freshness').textContent = `Using ${sites().map(k => SRC[k].name).join(' and ')} values from ${when}${days > 1 ? `. That's ${days} days old, so check before you trade.` : ''}`;
+}
+function renderTrade() { document.body.dataset.src = S.src; renderFresh(); renderSide('you'); renderSide('them'); renderResult(); refreshTools(); parade(); }
 
 function initTrade() {
   $('#stage').addEventListener('click', e => {
@@ -188,6 +197,8 @@ function initTrade() {
     if (ed) { const [side, i] = ed.dataset.edit.split(':'); openPicker(side, +i); }
   });
   phone.addEventListener('change', renderTrade);
+  $('#advBtn').addEventListener('click', () => $('#advice').scrollIntoView());
+  $('#advice').addEventListener('click', e => { const b = e.target.closest('[data-fc]'); if (b) { setView('forecast'); openForecast(b.dataset.fc, b.dataset.key); } });
   $('#swapBtn').addEventListener('click', () => commit(() => { const t = S.you; S.you = S.them; S.them = t; }));
   $('#undoBtn').addEventListener('click', () => undo());
   $('#redoBtn').addEventListener('click', () => redo());
@@ -378,7 +389,7 @@ function showPop(it) {
     ${it.variants ? `<div class="fr" role="group" aria-label="Variant">${TG.map(([k, w]) => `<button type="button" data-tg="${k}" aria-pressed="false">${w}</button>`).join('')}</div>` : ''}
     <div class="go">${P.info ? '<button class="primary" type="button" data-act="you">Add to your side</button><button class="primary them" type="button" data-act="them">Add to their side</button>'
     : `${edit ? '<button type="button" data-act="remove">Remove</button>' : qty}<button class="primary${!edit && P.side === 'them' ? ' them' : ''}" type="button" data-act="${edit ? 'save' : 'add'}">${edit ? 'Save' : `Add to ${P.side === 'you' ? 'your' : 'their'} side`}</button>`}</div>
-    <div class="pop-extra">${edit ? `<button type="button" data-act="dup">Add another</button><button type="button" data-act="move">Move to ${sideWord(other(P.edit.side))}</button>` : ''}${it.e && it.cat === 'pet' && document.body.dataset.view !== 'forecast' && (P.info || edit) ? '<button type="button" data-act="history">See history</button>' : ''}</div>
+    <div class="pop-extra">${edit ? `<button type="button" data-act="dup">Add another</button><button type="button" data-act="move">Move to ${sideWord(other(P.edit.side))}</button>` : ''}${(S.src === 'a' ? it.a : it.e) && it.cat === 'pet' && document.body.dataset.view !== 'forecast' && (P.info || edit) ? '<button type="button" data-act="history">See its history and forecast</button>' : ''}</div>
     <button class="pick-x" type="button" data-pop-close aria-label="Close">${X}</button>`;
   $('#pop').hidden = false; P.popOpen = true;
   $$('.tile', $('#pickGrid')).forEach(t => t.setAttribute('aria-selected', String(t.dataset.id === it.id)));
@@ -525,7 +536,7 @@ function filterTable() {
   $('#listEmpty').hidden = arr.length > 0;
   if (!arr.length) $('#listEmpty').innerHTML = emptyHTML(toks, v);
   const unit = { f: ', in Frost Dragons', r: { a: ', in ride potions', c: ', in ride potions on amvgg' }[S.src] || '' }[S.mode] || '';
-  $('#listSub').textContent = `${variantName(L.now.t, L.now.f)} prices for pets${unit}. Tap one to add it.`;
+  $('#listSub').textContent = `${variantName(L.now.t, L.now.f)} prices for pets${unit}. Tap one to add it to a trade. ${DB.meta.total.toLocaleString('en-US')} items, ${DB.meta.both.toLocaleString('en-US')} on both sites.`;
   setPressed($('#listCats'), toks.length ? '' : L.cat);
   const on = { f: L.now.f & 1, r: L.now.f & 2, n: L.now.t === 1, m: L.now.t === 2 };
   $$('#listVar button').forEach(b => b.setAttribute('aria-pressed', String(!!on[b.dataset.tg])));
@@ -677,9 +688,6 @@ async function init() {
     return;
   }
   sanitize(DB.byId);
-  const m = DB.meta;
-  const when = new Date(m.generated_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  $('#freshness').textContent = `Updated ${when} · ${m.total.toLocaleString('en-US')} items · ${m.both.toLocaleString('en-US')} on both sites`;
 
   $$('[data-pets]').forEach(b => { b.innerHTML = b.dataset.pets.split(' ').map(id => DB.byId.get(id)).filter(it => it && it.img && it.img[0]).map(it => `<img src="${esc(it.img[0])}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`).join(''); });
   initTrade(); initPicker(); initList(); initItems(); initKeys(); initSettings(); initFun(openItem);
@@ -690,6 +698,7 @@ async function init() {
       srcSeg.select(b => b.dataset.src === S.src);
       if (L.sort !== 'name' && !sites().includes(L.sort)) L.sort = S.src;
       renderTrade(); filterTable(); renderUpdates();
+      if (document.body.dataset.view === 'forecast') openForecast();
       if (P.open) { if (!P.edit && !P.info) filterPicker(); updatePop(); }
     } else if (what === 'mode' || what === 'prefs') {
       if (what === 'prefs') { L.tier = defTier(); L.flag = defFlag(); }
