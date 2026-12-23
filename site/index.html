@@ -90,10 +90,6 @@
         </div>
       </div>
       <div class="s-group s-row">
-        <span class="s-title">Keep the picker open after adding</span>
-        <label class="toggle"><input type="checkbox" id="keepToggle" aria-label="Keep the picker open after adding"><span class="sw" aria-hidden="true"></span></label>
-      </div>
-      <div class="s-group s-row">
         <span class="s-title">Show demand</span>
         <label class="toggle"><input type="checkbox" id="demandToggle" checked aria-label="Show demand"><span class="sw" aria-hidden="true"></span></label>
       </div>
@@ -119,7 +115,7 @@
       <div class="result">
         <div class="peek" data-pets="owl parrot" aria-hidden="true"></div>
         <button class="stage-act" id="swapBtn" type="button" aria-label="Swap the two sides" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>Swap</span></button>
-        <div aria-live="polite"><svg class="hatching" viewBox="0 0 84 104" aria-hidden="true"><path d="M42 4C22 4 5 34 5 62c0 23 16 38 37 38s37-15 37-38C79 34 62 4 42 4z" fill="#FFF3D6"/><path d="M79 62c0 23-16 38-37 38S5 85 5 62c0-3 0-6 .5-9C8 74 22 86 42 86s34-12 36.500-33c.5 3 .5 6 .5 9z" fill="#F6DDAE"/><circle cx="30" cy="36" r="8" fill="#FF8A5B"/><circle cx="57" cy="50" r="10" fill="#58BDFF"/><circle cx="26" cy="66" r="7" fill="#FF7FB2"/><circle cx="50" cy="79" r="6" fill="#8BDD6C"/></svg><h1 id="word">Hatching today's values</h1><p id="diff"></p><div class="vs" id="vs" hidden></div></div>
+        <div aria-live="polite"><svg class="hatching" viewBox="0 0 84 104" aria-hidden="true"><path d="M42 4C22 4 5 34 5 62c0 23 16 38 37 38s37-15 37-38C79 34 62 4 42 4z" fill="#FFF3D6"/><path d="M79 62c0 23-16 38-37 38S5 85 5 62c0-3 0-6 .5-9C8 74 22 86 42 86s34-12 36.500-33c.5 3 .5 6 .5 9z" fill="#F6DDAE"/><circle cx="30" cy="36" r="8" fill="#FF8A5B"/><circle cx="57" cy="50" r="10" fill="#58BDFF"/><circle cx="26" cy="66" r="7" fill="#FF7FB2"/><circle cx="50" cy="79" r="6" fill="#8BDD6C"/></svg><h1 id="word">Hatching today's values</h1><p id="diff"></p><div class="vs" id="vs" hidden></div><button class="adv-btn" id="advBtn" type="button" hidden></button><button class="tool" id="exampleBtn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 18.5 12 15.6 7 18.5l1.4-5.7L4 9l5.8-.7z"/></svg><span>Example</span></button></div>
         <button class="stage-act" id="clearBtn" type="button" aria-label="Clear the trade" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Clear</span></button>
       </div>
       <div class="board">
@@ -137,12 +133,12 @@
     <div class="under">
       <p class="fresh" id="freshness">Loading today's values</p>
       <div class="tools" role="toolbar" aria-label="Trade tools">
-        <button class="tool" id="exampleBtn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 18.5 12 15.6 7 18.5l1.4-5.7L4 9l5.8-.7z"/></svg><span>Example</span></button>
         <button class="tool" id="undoBtn" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><span>Undo</span></button>
         <button class="tool" id="redoBtn" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg><span>Redo</span></button>
         <button class="tool" id="shareBtn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg><span>Copy link</span></button>
       </div>
     </div>
+    <section class="advice" id="advice" aria-label="Trade advice" hidden></section>
   </section>
 
   <section class="wrap page" id="list" aria-labelledby="listTitle" hidden>
@@ -185,14 +181,16 @@
         <button role="tab" type="button" data-sort="value" aria-selected="true">Most valuable</button>
         <button role="tab" type="button" data-sort="move" aria-selected="false">Biggest change</button>
       </div>
-      <label class="toggle"><input type="checkbox" id="updPets" checked><span class="sw" aria-hidden="true"></span><span>Pets only</span></label>
-      <label class="toggle"><input type="checkbox" id="updGraphs" checked><span class="sw" aria-hidden="true"></span><span>Graphs</span></label>
+      <div class="togs">
+        <label class="toggle"><input type="checkbox" id="updPets" checked><span class="sw" aria-hidden="true"></span><span>Pets only</span></label>
+        <label class="toggle"><input type="checkbox" id="updGraphs" checked><span class="sw" aria-hidden="true"></span><span>Graphs</span></label>
+      </div>
     </div>
     <div id="updList"><p class="empty">Loading changes</p></div>
   </section>
 
   <section class="wrap page" id="forecast" aria-labelledby="fcTitle" hidden>
-    <header class="page-head"><div><h1 id="fcTitle">Forecast</h1><p id="fcSub">A computer's guess at where Elvebredd values go next.</p></div><div class="peek" data-pets="balloon-unicorn giant-panda evil-unicorn" aria-hidden="true"></div></header>
+    <header class="page-head"><div><h1 id="fcTitle">Forecast</h1><p id="fcSub">A computer's guess at where values go next.</p></div><div class="peek" data-pets="balloon-unicorn giant-panda evil-unicorn" aria-hidden="true"></div></header>
     <div class="controls fc-find">
       <label class="search big"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="fcQ" type="search" placeholder="Search, like nfr owl" autocomplete="off" spellcheck="false" aria-label="Search for a pet"></label>
       <div class="fc-res" id="fcRes" hidden></div>
@@ -233,6 +231,7 @@
       <div class="sentinel" id="pickSentinel" aria-hidden="true"></div>
       <div class="empty" id="pickEmpty" hidden></div>
     </div>
+    <label class="toggle pick-keep"><input type="checkbox" id="keepToggle"><span class="sw" aria-hidden="true"></span><span>Stay here after adding, to add more</span></label>
   </div>
 
   <div class="pop" id="pop" hidden>

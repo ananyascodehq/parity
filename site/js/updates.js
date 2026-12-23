@@ -1,13 +1,13 @@
 // Updates tab: what changed on the chosen site, newest day first, with a small graph and the forecast for each item.
 import { DB, loadHistory, conv, fmt, pct, esc, variantName, thumb, parseSearch, matches, SRC } from './data.js';
 import { S, sites } from './state.js';
-import { loadLong, longHistory } from './forecast.js';
+import { loadLong, longHistory, longForecast } from './forecast.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const DAY = 86400000;
 const PER_DAY = 6; // cards shown per day until it is opened, so several days fit on the page
 const GRAPH_DAYS = 60;
-const st = { days: null, fc: {}, long: false, pets: true, dir: 'all', sort: 'value', toks: [], v: null, open: new Set(), pick: new Map() };
+const st = { days: null, long: new Set(), pets: true, dir: 'all', sort: 'value', toks: [], v: null, open: new Set(), pick: new Map() };
 
 const ms = d => Date.parse(d + 'T00:00:00Z');
 const dayName = d => new Date(ms(d)).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
@@ -50,9 +50,9 @@ function rowsOf(date, file) {
 }
 
 /** [{t, v}] oldest first: the value at the start of the graph, every change, and today.
- *  Uses the long Elvebredd history once it has loaded, else every day since Parity started recording. */
+ *  Uses the site's long history once it has loaded, else every day since Parity started recording. */
 function seriesOf(id, t, f, src) {
-  const now = ms(DB.meta.date), full = src === 'e' && st.long && longHistory(id, `${t}|${f}`);
+  const now = ms(DB.meta.date), all = longHistory(src, id, `${t}|${f}`), kept = all && all.filter(p => p.t < now + DAY), full = kept && kept.length ? kept : null;
   const start = full ? now - GRAPH_DAYS * DAY : ms(st.days[st.days.length - 1][0]);
   let pts = [];
   if (full) {
@@ -75,12 +75,12 @@ function seriesOf(id, t, f, src) {
 /** A value holds until the day it changes, so the line stays flat and then moves within that day. */
 const held = pts => pts.flatMap((p, i) => (i && p.t - DAY > pts[i - 1].t ? [{ t: p.t - DAY, v: pts[i - 1].v }, p] : [p]));
 
-const forecastOf = (it, m) => (st.fc[it.id] || {})[`${m.t}|${m.f}`];
+const forecastOf = (it, m, src) => longForecast(src, it.id, `${m.t}|${m.f}`);
 
 function graph(it, m, src) {
   const pts = seriesOf(it.id, m.t, m.f, src);
   if (pts.length < 2) return '';
-  const W = 280, H = 64, P = 6, end = pts[pts.length - 1], given = src === 'e' && forecastOf(it, m);
+  const W = 280, H = 64, P = 6, end = pts[pts.length - 1], given = forecastOf(it, m, src);
   const next = given ? [end, ...[1, 7, 30].map((d, i) => ({ t: end.t + d * DAY, v: given[i] }))] : [];
   const all = [...pts, ...next], ys = all.map(p => p.v), lo = Math.min(...ys), hi = Math.max(...ys);
   const x0 = pts[0].t, x1 = all[all.length - 1].t;
@@ -94,14 +94,11 @@ function graph(it, m, src) {
     + `<div class="spark-x"><span>${shortDate(x0)}</span><span>${given ? 'Forecast to ' : ''}${shortDate(x1)}</span></div>`;
 }
 
-/** The forecast is made from Elvebredd values, so on amvgg only its direction means anything. */
 function forecastLine(it, m, src) {
-  const p = forecastOf(it, m), cur = it.e && it.e.v[m.t] && it.e.v[m.t][m.f];
-  if (!cur) return '';
-  if (!p) return `<p class="upd-fc">${src === 'e' ? 'Forecast' : 'Elvebredd forecast'}: no change expected</p>`;
-  const r = (p[2] - cur) / cur;
-  if (src === 'a') return `<p class="upd-fc">Elvebredd forecast: ${Math.abs(r) < .0005 ? 'no change expected' : `<b class="${dirOf(r)}">${arrowPct(r)}</b> in 30 days`}</p>`;
-  return `<dl class="upd-fc3">${['Tomorrow', '7 days', '30 days'].map((l, i) => `<div><dt>${l}</dt><dd class="${p[i] === cur ? '' : dirOf(p[i] - cur)}">${fmt(conv('e', p[i]))}</dd></div>`).join('')}</dl>`;
+  const p = forecastOf(it, m, src), cur = it[src] && it[src].v[m.t] && it[src].v[m.t][m.f];
+  if (!cur || !longHistory(src, it.id, `${m.t}|${m.f}`)) return ''; // still loading, or a variant with no history to forecast from
+  if (!p) return `<p class="upd-fc">Forecast: no change expected</p>`;
+  return `<dl class="upd-fc3">${['Tomorrow', '7 days', '30 days'].map((l, i) => `<div><dt>${l}</dt><dd class="${p[i] === cur ? '' : dirOf(p[i] - cur)}">${fmt(conv(src, p[i]))}</dd></div>`).join('')}</dl>`;
 }
 
 function cardHTML({ it, src, key, moves, m }) {
@@ -114,7 +111,7 @@ function cardHTML({ it, src, key, moves, m }) {
 
 export function renderUpdates() {
   if (!st.days || $('#updates').hidden) return;
-  if (sites().includes('e') && !st.long) loadLong().then(() => { st.long = true; renderUpdates(); }, () => { /* the recorded days still draw a graph */ });
+  for (const k of sites()) if (!st.long.has(k)) { st.long.add(k); loadLong(k).then(renderUpdates, () => st.long.delete(k)); } // until then the recorded days draw the graph
   let html = '';
   for (const [date, file] of st.days) {
     const rows = rowsOf(date, file), show = st.open.has(date) ? rows : rows.slice(0, PER_DAY), more = rows.length - show.length;
@@ -148,7 +145,6 @@ export async function initUpdates(seg) {
     const now = [...document.querySelectorAll('.upd')].find(x => x.dataset.key === key);
     $('.vchips', now).scrollLeft = scroll; $(`[data-v="${v}"]`, now).focus({ preventScroll: true });
   });
-  const [days, fc] = await Promise.all([loadHistory(), fetch('data/forecast.json').then(r => (r.ok ? r.json() : {})).catch(() => ({}))]);
-  st.days = days.reverse(); st.fc = fc.f || {};
+  st.days = (await loadHistory()).reverse();
   renderUpdates();
 }
